@@ -482,7 +482,7 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Style="{StaticResource RowTitle}" Text="Reset chip &amp; popup layout"/>
                                         <Button x:Name="btnResetPlacement" Grid.Column="1" Style="{StaticResource FlatButton}"
-                                                Content="Reset" Padding="12,5" Click="ResetPlacement_Click"/>
+                                                Content="Reset" Click="ResetPlacement_Click"/>
                                     </Grid>
                                 </StackPanel>
                             </Border>

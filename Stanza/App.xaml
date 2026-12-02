@@ -776,7 +776,10 @@
             <Style x:Key="FlatButton" TargetType="Button">
                 <Setter Property="Background" Value="#2EFFFFFF"/>
                 <Setter Property="Foreground" Value="{StaticResource Fg}"/>
-                <Setter Property="Padding" Value="12,5"/>
+                <Setter Property="FontSize" Value="12.5"/>
+                <Setter Property="Padding" Value="14,6"/>
+                <Setter Property="MinHeight" Value="30"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="Focusable" Value="False"/>
                 <Setter Property="Template">
