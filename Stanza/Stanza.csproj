@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <RootNamespace>Stanza</RootNamespace>
+    <AssemblyName>Stanza</AssemblyName>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <Product>Stanza</Product>
+    <AssemblyTitle>Stanza — now playing &amp; lyrics widget for Windows</AssemblyTitle>
+    <Company>NaxonM</Company>
+    <RepositoryUrl>https://github.com/NaxonM/Stanza</RepositoryUrl>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+    <Resource Include="..\assets\stanza-icon.png" Link="stanza-icon.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- WinForms is only needed for NotifyIcon + ColorDialog; keep its types out of
+         the global usings so they never shadow the WPF ones. -->
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+  </ItemGroup>
+
+</Project>

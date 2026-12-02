@@ -1,0 +1,11 @@
+# Build artifacts
+bin/
+obj/
+publish/
+*.user
+*.log
+.vs/
+
+# Local / env
+scratch/
+.env
