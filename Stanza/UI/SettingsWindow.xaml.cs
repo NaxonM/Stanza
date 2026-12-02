@@ -228,6 +228,14 @@ public partial class SettingsWindow : Window
             {
                 if (showAlbumCover != null) showAlbumCover.IsChecked = App.Config.showAlbumCover;
                 if (showArtist != null) showArtist.IsChecked = App.Config.showArtist;
+                if (taskbarBlend != null) taskbarBlend.IsChecked = App.Config.taskbarBlend;
+                if (autostart != null) autostart.IsChecked = App.Config.autostart;
+                if (aiChipOriginal != null)
+                {
+                    aiChipOriginal.IsChecked = App.Config.aiTranslateChipMode == "original";
+                    aiChipFollow.IsChecked = App.Config.aiTranslateChipMode == "follow";
+                    aiChipTranslated.IsChecked = App.Config.aiTranslateChipMode == "translated";
+                }
                 SetSlider(popupLyricsFontSizeSlider, popupLyricsFontSize, App.Config.popupLyricsFontSize);
                 SetSlider(popupTranslationFontSizeSlider, popupTranslationFontSize, App.Config.popupTranslationFontSize);
                 if (aiTranslateEnabled != null) aiTranslateEnabled.IsChecked = App.Config.aiTranslateEnabled;

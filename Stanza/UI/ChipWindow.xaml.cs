@@ -118,13 +118,12 @@ public partial class ChipWindow : Window
     private void BuildContextMenu()
     {
         var menu = new System.Windows.Controls.ContextMenu();
-        menu.Items.Add(MenuItem(Strings.Play, () => MediaService.Instance.TogglePlayback()));
-        menu.Items.Add(MenuItem(Strings.Previous, () => MediaService.Instance.Previous()));
-        menu.Items.Add(MenuItem(Strings.Next, () => MediaService.Instance.Next()));
-        menu.Items.Add("-");
-        menu.Items.Add(MenuItem(Strings.TrayOpenPopup, () => App.Instance.OpenPopup()));
-        menu.Items.Add(MenuItem(Strings.TrayRaisePlayer, () => MediaService.Instance.Raise()));
-        menu.Items.Add(MenuItem("Copy track info", () =>
+        var miPlay = MenuItem(Strings.Play, () => MediaService.Instance.TogglePlayback());
+        var miPrev = MenuItem(Strings.Previous, () => MediaService.Instance.Previous());
+        var miNext = MenuItem(Strings.Next, () => MediaService.Instance.Next());
+        var miOpen = MenuItem(Strings.TrayOpenPopup, () => App.Instance.OpenPopup());
+        var miRaise = MenuItem(Strings.TrayRaisePlayer, () => MediaService.Instance.Raise());
+        var miCopy = MenuItem("Copy track info", () =>
         {
             var m = MediaService.Instance;
             var text = string.IsNullOrWhiteSpace(m.Artist)
@@ -132,8 +131,15 @@ public partial class ChipWindow : Window
                 : $"{m.Artist} - {m.Track}";
             if (!string.IsNullOrWhiteSpace(text))
                 Clipboard.SetText(text);
-        }));
-        menu.Items.Add("-");
+        });
+        menu.Items.Add(miPlay);
+        menu.Items.Add(miPrev);
+        menu.Items.Add(miNext);
+        menu.Items.Add(new System.Windows.Controls.Separator());
+        menu.Items.Add(miOpen);
+        menu.Items.Add(miRaise);
+        menu.Items.Add(miCopy);
+        menu.Items.Add(new System.Windows.Controls.Separator());
         var miArt = ToggleItem(Strings.ShowAlbumArt, () => App.Config.showAlbumCover, v => App.Config.showAlbumCover = v);
         var miArtist = ToggleItem(Strings.ShowArtistName, () => App.Config.showArtist, v => App.Config.showArtist = v);
         var miBlend = ToggleItem(Strings.BlendIntoTaskbar, () => App.Config.taskbarBlend, v => App.Config.taskbarBlend = v);
@@ -154,23 +160,37 @@ public partial class ChipWindow : Window
                     App.Config.aiTranslateChipMode = "original";
                 }
             });
+        var miAutostart = ToggleItem(Strings.Autostart, () => App.Config.autostart, v => App.Config.autostart = v);
         menu.Items.Add(miArt);
         menu.Items.Add(miArtist);
         menu.Items.Add(miBlend);
         menu.Items.Add(miAutoFit);
         menu.Items.Add(miTranslateChip);
-        menu.Items.Add("-");
+        menu.Items.Add(miAutostart);
+        menu.Items.Add(new System.Windows.Controls.Separator());
         menu.Items.Add(MenuItem(Strings.ResetPosition, () => ResetPosition()));
         menu.Items.Add(MenuItem(Strings.TraySettings, () => App.Instance.ShowSettings()));
         menu.Items.Add(MenuItem(Strings.TrayExit, () => App.Instance.ExitApp()));
         ContextMenu = menu;
         menu.Opened += (_, _) =>
         {
+            var m = MediaService.Instance;
+            miPlay.Header = m.Playing ? Strings.Pause : Strings.Play;
+            miPlay.IsEnabled = m.Ready;
+            miPrev.IsEnabled = m.CanGoPrevious;
+            miNext.IsEnabled = m.CanGoNext;
+            miRaise.IsEnabled = m.CanRaise;
+            miCopy.IsEnabled = m.Ready && !string.IsNullOrWhiteSpace(m.Track);
+
+            bool isTaskbar = App.Config.chipMode == "taskbar";
             miArt.IsChecked = App.Config.showAlbumCover;
             miArtist.IsChecked = App.Config.showArtist;
             miBlend.IsChecked = App.Config.taskbarBlend;
+            miBlend.IsEnabled = isTaskbar;
             miAutoFit.IsChecked = App.Config.taskbarAutoFit;
+            miAutoFit.IsEnabled = isTaskbar;
             miTranslateChip.IsChecked = App.Config.aiTranslateEnabled && App.Config.aiTranslateChipMode == "translated";
+            miAutostart.IsChecked = App.Config.autostart;
         };
         // persist toggles + refresh visuals when the menu closes
         menu.Closed += (_, _) =>

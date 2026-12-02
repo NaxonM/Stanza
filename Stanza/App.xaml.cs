@@ -55,6 +55,8 @@ public partial class App : Application
     private Forms.NotifyIcon _tray;
     private Forms.ToolStripMenuItem _miArt;
     private Forms.ToolStripMenuItem _miArtist;
+    private Forms.ToolStripMenuItem _miAutostart;
+    private Forms.ToolStripMenuItem _miTrayPlay;
     private ChipWindow _chip;
     private PopupWindow _popup;
     private SettingsWindow _settings;
@@ -430,10 +432,23 @@ public partial class App : Application
             Text = Strings.AppName,
             Visible = true,
         };
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add(Strings.TrayOpenPopup, null, (_, _) => OpenPopup());
-        menu.Items.Add(Strings.TrayRaisePlayer, null, (_, _) => MediaService.Instance.Raise());
-        menu.Items.Add("-");
+        var menu = new Forms.ContextMenuStrip
+        {
+            Renderer = new DarkTrayRenderer(),
+            ShowImageMargin = true,
+            ShowCheckMargin = false,
+            BackColor = SD.Color.FromArgb(0x16, 0x18, 0x21),
+            ForeColor = SD.Color.FromArgb(0xE9, 0xEA, 0xF0),
+            Font = new SD.Font("Segoe UI", 9.5f),
+            Padding = new Forms.Padding(4),
+        };
+        _miTrayPlay = new Forms.ToolStripMenuItem(Strings.Play, null, (_, _) => MediaService.Instance.TogglePlayback());
+        var miOpen = new Forms.ToolStripMenuItem(Strings.TrayOpenPopup, null, (_, _) => OpenPopup());
+        var miRaise = new Forms.ToolStripMenuItem(Strings.TrayRaisePlayer, null, (_, _) => MediaService.Instance.Raise());
+        menu.Items.Add(_miTrayPlay);
+        menu.Items.Add(miOpen);
+        menu.Items.Add(miRaise);
+        menu.Items.Add(new Forms.ToolStripSeparator());
         _miArt = new Forms.ToolStripMenuItem(Strings.ShowAlbumArt) { Checked = Config.showAlbumCover };
         _miArt.Click += (_, _) =>
         {
@@ -448,14 +463,88 @@ public partial class App : Application
             Config.Save();
             ConfigChangedReload();
         };
+        _miAutostart = new Forms.ToolStripMenuItem(Strings.Autostart) { Checked = Config.autostart };
+        _miAutostart.Click += (_, _) =>
+        {
+            Config.autostart = _miAutostart.Checked = !Config.autostart;
+            Config.Save();
+            ConfigChangedReload();
+        };
         menu.Items.Add(_miArt);
         menu.Items.Add(_miArtist);
-        menu.Items.Add("-");
+        menu.Items.Add(_miAutostart);
+        menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(Strings.ResetPosition, null, (_, _) => ResetChipPosition());
         menu.Items.Add(Strings.TraySettings, null, (_, _) => ShowSettings());
         menu.Items.Add(Strings.TrayExit, null, (_, _) => ExitApp());
+        foreach (Forms.ToolStripItem item in menu.Items)
+        {
+            if (item is Forms.ToolStripMenuItem mi)
+                mi.Padding = new Forms.Padding(4, 5, 12, 5);
+        }
+        menu.Opening += (_, _) =>
+        {
+            var m = MediaService.Instance;
+            _miTrayPlay.Text = m.Playing ? Strings.Pause : Strings.Play;
+            _miTrayPlay.Enabled = m.Ready;
+            miRaise.Enabled = m.CanRaise;
+            _miArt.Checked = Config.showAlbumCover;
+            _miArtist.Checked = Config.showArtist;
+            _miAutostart.Checked = Config.autostart;
+        };
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => OpenPopup();
+    }
+
+    private sealed class DarkTrayColorTable : Forms.ProfessionalColorTable
+    {
+        private static readonly SD.Color Bg = SD.Color.FromArgb(0x16, 0x18, 0x21);
+        private static readonly SD.Color Hover = SD.Color.FromArgb(0x28, 0x2C, 0x3A);
+        private static readonly SD.Color BorderCol = SD.Color.FromArgb(0x2E, 0x32, 0x42);
+        private static readonly SD.Color Sep = SD.Color.FromArgb(0x24, 0x28, 0x36);
+
+        public override SD.Color ToolStripDropDownBackground => Bg;
+        public override SD.Color ImageMarginGradientBegin => Bg;
+        public override SD.Color ImageMarginGradientMiddle => Bg;
+        public override SD.Color ImageMarginGradientEnd => Bg;
+        public override SD.Color MenuBorder => BorderCol;
+        public override SD.Color MenuItemBorder => Hover;
+        public override SD.Color MenuItemSelected => Hover;
+        public override SD.Color SeparatorDark => Sep;
+        public override SD.Color SeparatorLight => Sep;
+    }
+
+    private sealed class DarkTrayRenderer : Forms.ToolStripProfessionalRenderer
+    {
+        public DarkTrayRenderer() : base(new DarkTrayColorTable()) => RoundedEdges = true;
+
+        protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled
+                ? SD.Color.FromArgb(0xE9, 0xEA, 0xF0)
+                : SD.Color.FromArgb(0x6E, 0x74, 0x88);
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderItemCheck(Forms.ToolStripItemImageRenderEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SD2D.SmoothingMode.AntiAlias;
+            var r = e.ImageRectangle;
+            using var pen = new SD.Pen(SD.Color.FromArgb(0x4C, 0x8D, 0xFF), 1.9f)
+            {
+                StartCap = SD2D.LineCap.Round,
+                EndCap = SD2D.LineCap.Round,
+                LineJoin = SD2D.LineJoin.Round,
+            };
+            float cx = r.Left + r.Width * 0.25f;
+            float cy = r.Top + r.Height * 0.52f;
+            e.Graphics.DrawLines(pen, new[]
+            {
+                new SD.PointF(cx, cy),
+                new SD.PointF(cx + 3.5f, cy + 3.5f),
+                new SD.PointF(cx + 9.5f, cy - 4.0f),
+            });
+        }
     }
 
     // Loads the embedded Stanza tray icon (32x32 from app.ico), falling back to a simple glyph.
