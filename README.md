@@ -12,6 +12,22 @@ A lightweight, always-on-top **Now Playing** chip for Windows 10/11 that follows
 
 ---
 
+## Screenshots
+
+<p align="center">
+  <img src="assets/screenshots/chip-compact.png" alt="Stanza Compact Chip" width="520" />
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/popup-bilingual.png" alt="Stanza Bilingual Lyrics Popup" width="320" />
+  &nbsp;&nbsp;
+  <img src="assets/screenshots/settings-appearance.png" alt="Stanza Settings Window" width="500" />
+</p>
+
+> Regenerate screenshots offline anytime with `.\tools\Capture-Screenshots.ps1` (`tools/ScreenshotHarness`).
+
+---
+
 ## Features
 
 - **Taskbar & Floating Chip Modes** — Dock directly onto the Windows 10/11 taskbar (with automatic gap detection) or float anywhere on screen with edge snapping.
