@@ -4,11 +4,18 @@
 
 # Stanza
 
+<p align="center">
+  <a href="https://github.com/NaxonM/Stanza/releases/latest"><img src="https://img.shields.io/github/v/release/NaxonM/Stanza?label=release&color=2B66E6" alt="Latest Release" /></a>
+  <a href="https://github.com/NaxonM/Stanza/actions/workflows/ci.yml"><img src="https://github.com/NaxonM/Stanza/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg" alt="License" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20(x64)-0078D4" alt="Platform" />
+</p>
+
 A lightweight, always-on-top **Now Playing** chip for Windows 10/11 that follows your active media session (SMTC) — with synced [LRCLIB](https://lrclib.net/) lyrics, optional BYOK AI lyrics translation, per-player WASAPI volume, and a full transport & lyrics popup.
 
 > **Not affiliated with Spotify AB.** Works with any app that exposes Windows System Media Transport Controls (SMTC): Spotify, Firefox, Chrome, Edge, MusicBee, foobar2000, VLC, AIMP, Windows Media Player, and more.
 
-**Version:** `1.0.0` · **License:** [GPL-2.0-or-later](LICENSE) · **Platform:** Windows 10/11 (x64) · **Repo:** [NaxonM/Stanza](https://github.com/NaxonM/Stanza)
+**Download:** Grab the latest `Stanza-win-x64-framework-dependent.zip` (~28 MB) or `Stanza-win-x64-self-contained.zip` (no .NET runtime required) from [Releases](https://github.com/NaxonM/Stanza/releases/latest).
 
 ---
 
