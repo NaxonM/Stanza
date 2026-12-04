@@ -51,7 +51,7 @@ internal static class Program
                     aiTranslateEnabled = true,
                     aiTranslateAuto = false,
                     aiTranslateDisplayMode = "bilingual",
-                    aiTranslateTargetLang = "Persian",
+                    aiTranslateTargetLang = "German",
                     popupLyricsFontSize = 14,
                     popupTranslationFontSize = 13,
                 };
@@ -114,16 +114,16 @@ internal static class Program
                 var buildKeyMethod = typeof(TranslationService).GetMethod("BuildCurrentRequestCacheKey", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 object[] keyArgs = { null, false };
                 string cacheKey = (string)buildKeyMethod.Invoke(ts, keyArgs);
-                var faLines = new[]
+                var deLines = new[]
                 {
-                    "در سکوتِ نور نئون منتظرم",
-                    "سایه‌ها آرام در شب تابستانی می‌گذرند",
-                    "نمی‌توانم با گارد بسته اینجا بنشینم",
-                    "وقتی ضرب‌آهنگ می‌کوبد همه چیز را رها کن",
-                    "در خیابان بدون ردپا می‌دوم",
-                    "دنبال هر پژواک در این فضای باز",
+                    "Warten in der Stille des Neonlichts",
+                    "Schatten ziehen langsam durch die Sommernacht",
+                    "Kann nicht hier sitzen mit erhobener Deckung",
+                    "Lass alles los, wenn der Beat hart trifft",
+                    "Renne die Allee entlang ohne eine Spur",
+                    "Jage jedem Echo in diesem offenen Raum nach",
                 };
-                ts.PutCacheEntry(cacheKey, faLines);
+                ts.PutCacheEntry(cacheKey, deLines);
                 typeof(TranslationService).GetMethod("TryApplyFromCache", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(ts, new object[] { cacheKey });
 
