@@ -45,7 +45,11 @@ jobs:
           dotnet publish Stanza/Stanza.csproj -c Release -r win-x64 `
             --self-contained:true `
             -p:PublishSingleFile=true `
+            -p:EnableCompressionInSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -p:SatelliteResourceLanguages=en `
             -o publish-sc
           Compress-Archive -Path publish-sc/Stanza.exe -DestinationPath publish/Stanza-win-x64-self-contained.zip -Force
 

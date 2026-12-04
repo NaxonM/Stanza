@@ -15,7 +15,20 @@ A lightweight, always-on-top **Now Playing** chip for Windows 10/11 that follows
 
 > **Not affiliated with Spotify AB.** Works with any app that exposes Windows System Media Transport Controls (SMTC): Spotify, Firefox, Chrome, Edge, MusicBee, foobar2000, VLC, AIMP, Windows Media Player, and more.
 
-**Download:** Grab the latest `Stanza-win-x64-framework-dependent.zip` (~28 MB) or `Stanza-win-x64-self-contained.zip` (no .NET runtime required) from [Releases](https://github.com/NaxonM/Stanza/releases/latest).
+**Download:** Grab the latest build from [Releases](https://github.com/NaxonM/Stanza/releases/latest) — see [Which Release Should I Download?](#which-release-should-i-download) below.
+
+---
+
+## Which Release Should I Download?
+
+Each release provides two Windows x64 single-file builds (plus `SHA256SUMS.txt` for verification):
+
+| Archive | Size | Requirements | Best for |
+|---|---|---|---|
+| `Stanza-win-x64-framework-dependent.zip` | ~7.4 MB | [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/9.0) (x64) | Lightest download if .NET 9 Desktop Runtime is already installed |
+| `Stanza-win-x64-self-contained.zip` | ~66 MB (~72 MB exe) | None (runtime bundled) | Plug-and-play on any Windows 10/11 PC with zero prerequisites |
+
+> Extract `Stanza.exe` anywhere and run it — no installer needed. All settings and caches are stored in `%APPDATA%\Stanza\`.
 
 ---
 
@@ -57,8 +70,8 @@ dotnet test Stanza.sln -c Release
 Publish a distributable executable with [`publish.ps1`](publish.ps1):
 
 ```powershell
-.\publish.ps1                 # framework-dependent (~28 MB, requires .NET 9/10 Desktop Runtime)
-.\publish.ps1 -SelfContained  # self-contained (~196 MB, no runtime required)
+.\publish.ps1                 # framework-dependent (~7.4 MB zip, requires .NET 9/10 Desktop Runtime)
+.\publish.ps1 -SelfContained  # self-contained (~72 MB exe / ~66 MB zip, no runtime required)
 .\publish.ps1 -Zip            # also creates publish\Stanza.zip (single-file Stanza.exe)
 .\publish.ps1 -Run            # publish and launch
 ```
