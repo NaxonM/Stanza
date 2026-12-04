@@ -26,7 +26,7 @@ if (Test-Path $out) {
 dotnet publish $proj -c Release -r win-x64 `
     --self-contained:$SelfContained `
     -p:PublishSingleFile=true `
-    -p:EnableCompressionInSingleFile=true `
+    -p:EnableCompressionInSingleFile=$($SelfContained.IsPresent.ToString().ToLowerInvariant()) `
     -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:DebugType=none `
     -p:DebugSymbols=false `
