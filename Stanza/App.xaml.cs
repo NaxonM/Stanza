@@ -325,15 +325,22 @@ public partial class App : Application
         _chip?.ResetPosition();
     }
 
-    public void ShowSettings()
+    public void ShowSettings(string tab = null)
     {
         if (_settings != null)
         {
+            if (_settings.WindowState == WindowState.Minimized)
+                _settings.WindowState = WindowState.Normal;
+            if (!string.IsNullOrWhiteSpace(tab))
+                _settings.SelectTab(tab);
+            _settings.Show();
             _settings.Activate();
             return;
         }
         _settings = new SettingsWindow();
         _settings.Closed += (_, _) => _settings = null;
+        if (!string.IsNullOrWhiteSpace(tab))
+            _settings.SelectTab(tab);
         _settings.Show();
     }
 

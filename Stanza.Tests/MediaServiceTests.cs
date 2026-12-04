@@ -437,4 +437,39 @@ public class MediaServiceTests
         Assert.Equal(t0, state.lastTimelineUpdate);
         Assert.Equal(0.2, service.ProgressRatio, precision: 3);
     }
+
+    [Fact]
+    public void CanTogglePlayback_RespectsPlayAndPauseCapabilities()
+    {
+        var service = new MediaService();
+        var t0 = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var media = new MediaService.MediaSnapshot("Stream", "Artist", null, null, false);
+
+        var playingNoPause = new MediaService.PlaybackSnapshot(
+            true, 1.0, true, true, false, false, false, 0, false, CanPlay: true, CanPause: false);
+        service.ApplySessionState("Radio", "Radio.exe", true, playingNoPause, media, default, t0);
+        Assert.False(service.CanTogglePlayback);
+
+        var pausedNoPlay = new MediaService.PlaybackSnapshot(
+            false, 1.0, true, true, false, false, false, 0, false, CanPlay: false, CanPause: true);
+        service.ApplySessionState("Radio", "Radio.exe", false, pausedNoPlay, media, default, t0.AddSeconds(5));
+        Assert.False(service.CanTogglePlayback);
+
+        var playingCanPause = playingNoPause with { CanPause = true };
+        service.ApplySessionState("Radio", "Radio.exe", false, playingCanPause, media, default, t0.AddSeconds(10));
+        Assert.True(service.CanTogglePlayback);
+    }
+
+    [Fact]
+    public void SelectConfiguredSessionIndex_LastActivePrefersMostRecentPlayingSession()
+    {
+        var candidates = new[]
+        {
+            new MediaService.SessionCandidate("OlderPlayer", false, true, LastActivitySeq: 10),
+            new MediaService.SessionCandidate("NewerPlayer", false, true, LastActivitySeq: 25),
+        };
+
+        int idx = MediaService.SelectConfiguredSessionIndex(candidates, "any", "", "OlderPlayer");
+        Assert.Equal(1, idx);
+    }
 }

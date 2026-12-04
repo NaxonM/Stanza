@@ -503,4 +503,128 @@ public class TranslationSingletonTests
             ls.Reset();
         }
     }
+
+    [Fact]
+    public void AssessLanguageMatchLocally_ClassifiesScriptsAccurately()
+    {
+        var persian = new[] { "امشب هوا چقدر خوبه", "کنار تو آرومم" };
+        var english = new[] { "Dancing in the moonlight", "Every single night" };
+        var japanese = new[] { "夜に駆ける", "君の笑顔" };
+        var mixedJapaneseEnglish = new[] { "こんにちはこんにちはこんにちは", "Please translate this whole English chorus" };
+        var vocalOnly = new[] { "Ooh, yeah!", "La la la", "" };
+
+        Assert.Equal(TranslationService.LanguageMatchAssessment.SameLanguage,
+            TranslationService.AssessLanguageMatchLocally(persian, "Persian"));
+        Assert.Equal(TranslationService.LanguageMatchAssessment.DifferentLanguage,
+            TranslationService.AssessLanguageMatchLocally(english, "Persian"));
+        Assert.Equal(TranslationService.LanguageMatchAssessment.DifferentLanguage,
+            TranslationService.AssessLanguageMatchLocally(persian, "English"));
+        Assert.Equal(TranslationService.LanguageMatchAssessment.Ambiguous,
+            TranslationService.AssessLanguageMatchLocally(english, "English"));
+        Assert.Equal(TranslationService.LanguageMatchAssessment.SameLanguage,
+            TranslationService.AssessLanguageMatchLocally(japanese, "Japanese"));
+        Assert.Equal(TranslationService.LanguageMatchAssessment.DifferentLanguage,
+            TranslationService.AssessLanguageMatchLocally(mixedJapaneseEnglish, "Japanese"));
+        Assert.Equal(TranslationService.LanguageMatchAssessment.SameLanguage,
+            TranslationService.AssessLanguageMatchLocally(vocalOnly, "English"));
+    }
+
+    [Fact]
+    public void BuildLanguageDetectionSample_And_ParseSameLanguageResponse_Work()
+    {
+        var lines = new[] { "", "Ooh yeah!", "Line 1", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6", "Line 7", "Line 8" };
+        string sample = TranslationService.BuildLanguageDetectionSample(lines);
+        Assert.DoesNotContain("Ooh yeah!", sample);
+        Assert.Contains("Line 1", sample);
+        Assert.Contains("Line 8", sample);
+        Assert.Equal(6, sample.Split('\n').Length);
+
+        Assert.True(TranslationService.ParseSameLanguageResponse("{\"same_language\": true}"));
+        Assert.False(TranslationService.ParseSameLanguageResponse("```json\n{\"same_language\": false}\n```"));
+        Assert.Null(TranslationService.ParseSameLanguageResponse("not json"));
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task TranslationService_SkipsSameLanguageViaSmallAiProbe()
+    {
+        var ts = TranslationService.Instance;
+        var ls = LyricsService.Instance;
+        var oldConfig = App.Config;
+
+        int port;
+        var tmp = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        tmp.Start();
+        port = ((System.Net.IPEndPoint)tmp.LocalEndpoint).Port;
+        tmp.Stop();
+
+        string baseUrl = $"http://127.0.0.1:{port}/v1";
+        using var listener = new System.Net.HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+
+        int httpCalls = 0;
+        var serverTask = System.Threading.Tasks.Task.Run(async () =>
+        {
+            while (listener.IsListening)
+            {
+                try
+                {
+                    var ctx = await listener.GetContextAsync();
+                    System.Threading.Interlocked.Increment(ref httpCalls);
+                    string body = "{\"choices\":[{\"message\":{\"content\":\"{\\\"same_language\\\":true}\"}}]}";
+                    byte[] buf = Encoding.UTF8.GetBytes(body);
+                    ctx.Response.StatusCode = 200;
+                    ctx.Response.ContentType = "application/json";
+                    await ctx.Response.OutputStream.WriteAsync(buf);
+                    ctx.Response.Close();
+                }
+                catch { break; }
+            }
+        });
+
+        try
+        {
+            ts.Reset();
+            ls.Reset();
+            string track = "LangSkipTrack_" + Guid.NewGuid().ToString("N");
+            string artist = "LangSkipArtist";
+            ls.LastTrack = track;
+            ls.LastArtist = artist;
+            ls.LastAlbum = "";
+            ls.LastLengthSec = 180;
+            string userKey = LyricsService.UserKey(track, artist, "");
+            ls.SaveUserLyrics("[00:05.00]Dancing in the moonlight\n[00:10.00]Every single night", userKey);
+
+            App.Config = new AppConfig
+            {
+                aiTranslateEnabled = true,
+                aiTranslateAuto = false,
+                aiTranslateProvider = "ollama",
+                aiTranslateEndpoint = baseUrl,
+                aiTranslateModel = "llama3.2",
+                aiTranslateTargetLang = "English",
+            };
+
+            await ts.TranslateCurrentAsync(force: true);
+
+            Assert.Equal("skipped", ts.State);
+            Assert.False(ts.MatchesCurrentLyrics());
+            Assert.Equal(1, httpCalls);
+
+            // Second call should hit skipped cache with 0 extra HTTP calls
+            await ts.TranslateCurrentAsync(force: false);
+            Assert.Equal("skipped", ts.State);
+            Assert.Equal(1, httpCalls);
+
+            ls.RemoveUserLyrics(userKey);
+        }
+        finally
+        {
+            listener.Stop();
+            await serverTask;
+            App.Config = oldConfig;
+            ts.Reset();
+            ls.Reset();
+        }
+    }
 }

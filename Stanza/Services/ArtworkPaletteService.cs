@@ -5,6 +5,7 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 
 namespace Stanza.Services;
 
@@ -50,9 +51,9 @@ public static class ArtworkPalette
                     fallbackW += 1;
                     fR += r; fG += g; fB += b;
                 }
-                if (s < 0.18 || v < 0.16 || v > 0.96) continue;
+                if (s < 0.14 || v < 0.14 || (v > 0.95 && s < 0.12)) continue;
                 int bi = Math.Min(17, (int)(h * 18));
-                double w = s * s * v;
+                double w = (0.35 + 0.65 * s) * (0.40 + 0.60 * v);
                 buckets[bi] = (buckets[bi].w + w, buckets[bi].r + r * w,
                                buckets[bi].g + g * w, buckets[bi].b + b * w);
             }
@@ -75,13 +76,107 @@ public static class ArtworkPalette
             else return default;
 
             var (h2, s2, v2) = RgbToHsv(r2, g2, b2);
-            s2 = Math.Clamp(s2 * 1.28, 0.55, 0.86);
-            v2 = v2 < 0.45 ? 0.62 : Math.Clamp(v2, 0.56, 0.78);
+            s2 = Math.Clamp(s2 * 1.18, 0.42, 0.84);
+            v2 = v2 < 0.48 ? 0.66 : Math.Clamp(v2, 0.54, 0.84);
             return HsvToColor(h2, s2, v2);
         }
         catch
         {
             return default;
+        }
+    }
+
+    public static double RelativeLuminance(Color c)
+    {
+        static double Linearize(byte channel)
+        {
+            double s = channel / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Linearize(c.R) + 0.7152 * Linearize(c.G) + 0.0722 * Linearize(c.B);
+    }
+
+    public static double ContrastRatio(Color a, Color b)
+    {
+        double la = RelativeLuminance(a);
+        double lb = RelativeLuminance(b);
+        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+    }
+
+    public static bool IsWindowsTaskbarLight()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            if (key?.GetValue("SystemUsesLightTheme") is int v)
+                return v != 0;
+        }
+        catch { }
+        return false;
+    }
+
+    public static Color EnsureReadableOn(Color accent, Color background, double minContrast = 5.2)
+    {
+        if (ContrastRatio(accent, background) >= minContrast)
+            return accent;
+
+        var (h, s, v) = RgbToHsv(accent.R / 255.0, accent.G / 255.0, accent.B / 255.0);
+        bool darkBg = RelativeLuminance(background) < 0.45;
+
+        if (darkBg)
+        {
+            // First try lifting Value while preserving Hue and Saturation
+            double lo = v, hi = 1.0;
+            Color best = HsvToColor(h, s, 1.0);
+            if (ContrastRatio(best, background) >= minContrast)
+            {
+                for (int i = 0; i < 14; i++)
+                {
+                    double mid = (lo + hi) * 0.5;
+                    var cand = HsvToColor(h, s, mid);
+                    if (ContrastRatio(cand, background) >= minContrast)
+                    {
+                        best = cand;
+                        hi = mid;
+                    }
+                    else lo = mid;
+                }
+                return best;
+            }
+
+            // If V=1.0 still isn't bright enough (e.g., deep blue/red), gently lighten toward white
+            double tLo = 0.0, tHi = 1.0;
+            Color lightBest = Colors.White;
+            for (int i = 0; i < 14; i++)
+            {
+                double mid = (tLo + tHi) * 0.5;
+                var cand = HsvToColor(h, s * (1.0 - mid * 0.85), 1.0);
+                if (ContrastRatio(cand, background) >= minContrast)
+                {
+                    lightBest = cand;
+                    tHi = mid;
+                }
+                else tLo = mid;
+            }
+            return lightBest;
+        }
+        else
+        {
+            // Light background: darken Value while keeping Hue rich
+            double lo = 0.05, hi = v;
+            Color best = HsvToColor(h, Math.Max(s, 0.45), lo);
+            for (int i = 0; i < 14; i++)
+            {
+                double mid = (lo + hi) * 0.5;
+                var cand = HsvToColor(h, Math.Clamp(s, 0.35, 0.90), mid);
+                if (ContrastRatio(cand, background) >= minContrast)
+                {
+                    best = cand;
+                    lo = mid;
+                }
+                else hi = mid;
+            }
+            return best;
         }
     }
 

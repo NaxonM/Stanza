@@ -177,6 +177,21 @@ public partial class SettingsWindow : Window
     }
 
     // ── Navigation ───────────────────────────────────────────────────────────
+    public void SelectTab(string tab)
+    {
+        var t = (tab ?? "").Trim().ToLowerInvariant();
+        switch (t)
+        {
+            case "appearance": navAppearance.IsChecked = true; break;
+            case "lyrics": navLyrics.IsChecked = true; break;
+            case "translation": navTranslation.IsChecked = true; break;
+            case "behavior":
+            case "player": navPlayer.IsChecked = true; break;
+            case "data": navData.IsChecked = true; break;
+            case "about": navAbout.IsChecked = true; break;
+        }
+    }
+
     private void Nav_Checked(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -868,7 +883,10 @@ public partial class SettingsWindow : Window
 
         // Placement & alignment
         c.chipMode = modeTaskbar.IsChecked == true ? "taskbar" : "floating";
-        c.taskbarAlign = taskbarRight.IsChecked == true ? "right" : "left";
+        string newAlign = taskbarRight.IsChecked == true ? "right" : "left";
+        if (!string.Equals(c.taskbarAlign, newAlign, StringComparison.OrdinalIgnoreCase))
+            c.taskbarX = null;
+        c.taskbarAlign = newAlign;
         c.taskbarBlend = taskbarBlend.IsChecked == true;
         c.hideInFullscreen = hideFullscreen.IsChecked == true;
         c.embedTaskbar = embedTaskbar.IsChecked == true;
@@ -1176,14 +1194,16 @@ public partial class SettingsWindow : Window
         isClear = false;
         isIgnored = false;
 
-        if (rawKey is Key.Escape)
+        if (rawKey is Key.Back or Key.Delete && modifiers == ModifierKeys.None)
         {
             isClear = true;
             return true;
         }
 
         var key = rawKey == Key.System ? systemKey : rawKey;
-        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift
+        if (key is Key.Escape
+            || (key == Key.Tab && (modifiers & ~ModifierKeys.Shift) == ModifierKeys.None)
+            || key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift
             or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin
             or Key.None or Key.ImeProcessed or Key.DeadCharProcessed)
         {
@@ -1209,7 +1229,29 @@ public partial class SettingsWindow : Window
 
     private void RaiseShortcut_KeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Tab && (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.None)
+        {
+            if (raiseShortcutStatus != null)
+            {
+                raiseShortcutStatus.Text = "";
+                raiseShortcutStatus.Visibility = Visibility.Collapsed;
+            }
+            return;
+        }
+
         e.Handled = true;
+        if (e.Key == Key.Escape)
+        {
+            if (raiseShortcutStatus != null)
+            {
+                raiseShortcutStatus.Text = "";
+                raiseShortcutStatus.Visibility = Visibility.Collapsed;
+            }
+            if (!raiseShortcut.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next)))
+                Keyboard.ClearFocus();
+            return;
+        }
+
         if (!TryFormatCapturedShortcut(e.Key, e.SystemKey, Keyboard.Modifiers,
             out string combo, out bool isClear, out bool isIgnored))
         {

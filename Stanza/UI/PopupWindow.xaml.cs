@@ -826,7 +826,7 @@ public partial class PopupWindow : Window
         setupBtn.Click += (_, _) =>
         {
             CloseAllPopovers();
-            App.Instance?.ShowSettings();
+            App.Instance?.ShowSettings("translation");
         };
         langListPanel.Children.Add(setupBtn);
     }
@@ -1033,7 +1033,7 @@ public partial class PopupWindow : Window
         c.Save();
         NotifyConfigWithoutSelfRebuild();
 
-        if (targetMode != "original" && TranslationService.Instance.State is not ("ready" or "translating"))
+        if (targetMode != "original" && TranslationService.Instance.State is not ("ready" or "translating" or "skipped"))
             _ = TranslationService.Instance.TranslateCurrentAsync(force: false);
 
         ApplyTranslationToPopup();
@@ -1088,11 +1088,13 @@ public partial class PopupWindow : Window
                 ? $"{ts.ErrorMessage} (click ▾ to setup)"
                 : active && ts.State == "translating"
                     ? $"Translating into {targetLang}…"
-                    : translationReady && !string.IsNullOrWhiteSpace(ts.ActiveRouteLabel)
-                        ? $"{ts.ActiveRouteLabel} · Translated ({targetLang}) · Click ▾ to switch language"
-                        : mode == "translated"
-                            ? $"Showing {targetLang} only · Click to change language"
-                            : $"Show {targetLang} only (right-click or ▾ to change language)";
+                    : active && ts.State == "skipped"
+                        ? $"Lyrics are already in {targetLang} (skipped) · Click ▾ to switch language"
+                        : translationReady && !string.IsNullOrWhiteSpace(ts.ActiveRouteLabel)
+                            ? $"{ts.ActiveRouteLabel} · Translated ({targetLang}) · Click ▾ to switch language"
+                            : mode == "translated"
+                                ? $"Showing {targetLang} only · Click to change language"
+                                : $"Show {targetLang} only (right-click or ▾ to change language)";
             btnModeTrans.ToolTip = tip;
             btnLangChevron.ToolTip = "Choose target language";
         }
@@ -1254,7 +1256,7 @@ public partial class PopupWindow : Window
     private void RefreshTransport()
     {
         var m = MediaService.Instance;
-        btnPlay.IsEnabled = m.Ready;
+        btnPlay.IsEnabled = m.CanTogglePlayback;
         btnPlay.ToolTip = m.Playing ? Strings.Pause : Strings.Play;
         btnPlay.ApplyTemplate();
         var glyph = btnPlay.Template?.FindName("glyph", btnPlay) as Path;
@@ -1295,10 +1297,12 @@ public partial class PopupWindow : Window
         bool seekable = hasLength && m.CanSeek;
         Logger.LogVerbose($"popup seek refresh: hasLength={hasLength} canSeek={m.CanSeek} len={len:F1}");
         seekSlider.IsEnabled = seekable;
+        seekSlider.Cursor = seekable ? Cursors.Hand : Cursors.Arrow;
         seekSlider.ToolTip = !m.Ready ? null
-            : !m.CanSeek ? "Player does not support seeking"
+            : !m.CanSeek ? "Seeking is unavailable — this player does not allow seeking via Windows media controls"
             : !hasLength ? "Track duration unavailable from player"
             : null;
+        RefreshLyricRowSeekability(m.Ready && m.CanSeek, m.Ready && !m.CanSeek);
         seekSlider.Maximum = hasLength ? Math.Max(1, len) : 1;
         double pos = m.GetDaemonPosition();
         if (_seekGuardUntilMs > 0 && Environment.TickCount64 < _seekGuardUntilMs)
@@ -1447,7 +1451,6 @@ public partial class PopupWindow : Window
                 TextAlignment = TextAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Padding = new Thickness(26, 2, 26, 0),
-                Cursor = Cursors.Hand,
                 Tag = idx,
             };
             var subTb = new TextBlock
@@ -1462,7 +1465,6 @@ public partial class PopupWindow : Window
                 Margin = new Thickness(0, 6, 0, 0),
                 Padding = new Thickness(26, 0, 26, 2),
                 Visibility = Visibility.Collapsed,
-                Cursor = Cursors.Hand,
             };
             var textStack = new StackPanel { Orientation = Orientation.Vertical };
             textStack.Children.Add(tb);
@@ -1484,6 +1486,7 @@ public partial class PopupWindow : Window
             rowGrid.Children.Add(textStack);
             rowGrid.Children.Add(tsBadge);
 
+            bool initCanSeek = MediaService.Instance.Ready && MediaService.Instance.CanSeek;
             var row = new Border
             {
                 Child = rowGrid,
@@ -1491,11 +1494,16 @@ public partial class PopupWindow : Window
                 Background = Brushes.Transparent,
                 Margin = new Thickness(0, 6, 0, 6),
                 Padding = new Thickness(0, 2, 0, 2),
+                Cursor = initCanSeek ? Cursors.Hand : Cursors.Arrow,
+                ToolTip = MediaService.Instance.Ready && !MediaService.Instance.CanSeek
+                    ? "Seeking is unavailable — this player does not allow seeking via Windows media controls"
+                    : null,
                 Tag = line.Time,
             };
             row.MouseLeftButtonDown += LyricRow_Click;
             row.MouseEnter += (_, _) =>
             {
+                if (!MediaService.Instance.Ready || !MediaService.Instance.CanSeek) return;
                 row.Background = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
                 tsBadge.Opacity = 0.85;
                 if (!IsCurrent(idx)) tb.Opacity = 0.90;
@@ -1520,18 +1528,8 @@ public partial class PopupWindow : Window
 
     private static Color EnsureReadableOnDark(Color c, double minLuminance = 0.42)
     {
-        double r = c.R / 255.0;
-        double g = c.G / 255.0;
-        double b = c.B / 255.0;
-        double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        if (lum >= minLuminance) return c;
-
-        double factor = (minLuminance - lum) / (1.0 - lum + 0.001);
-        factor = Math.Clamp(factor, 0.30, 0.75);
-        byte nr = (byte)Math.Clamp(c.R + (255 - c.R) * factor, 0, 255);
-        byte ng = (byte)Math.Clamp(c.G + (255 - c.G) * factor, 0, 255);
-        byte nb = (byte)Math.Clamp(c.B + (255 - c.B) * factor, 0, 255);
-        return Color.FromRgb(nr, ng, nb);
+        double minContrast = minLuminance >= 0.55 ? 6.2 : minLuminance >= 0.50 ? 5.6 : 4.8;
+        return ArtworkPalette.EnsureReadableOn(c, Color.FromRgb(0x14, 0x1B, 0x1E), minContrast);
     }
 
     private (Brush Base, Brush SubAccent, Brush Active) ResolveLyricBrushes()
@@ -1705,13 +1703,33 @@ public partial class PopupWindow : Window
         return Math.Clamp(target, 0, Math.Max(0, scrollableHeight));
     }
 
+    private void RefreshLyricRowSeekability(bool canSeek, bool showUnavailableTip)
+    {
+        if (lyricsList == null) return;
+        var cursor = canSeek ? Cursors.Hand : Cursors.Arrow;
+        string tip = showUnavailableTip
+            ? "Seeking is unavailable — this player does not allow seeking via Windows media controls"
+            : null;
+        foreach (var child in lyricsList.Children)
+        {
+            if (child is Border row)
+            {
+                row.Cursor = cursor;
+                row.ToolTip = tip;
+                if (!canSeek && row.Background != Brushes.Transparent)
+                    row.Background = Brushes.Transparent;
+            }
+        }
+    }
+
     private void LyricRow_Click(object sender, MouseButtonEventArgs e)
     {
+        if (!MediaService.Instance.Ready || !MediaService.Instance.CanSeek)
+            return;
         if (sender is Border row && row.Tag is double t && t >= 0)
         {
             ResetManualScroll();
-            if (MediaService.Instance.Ready && MediaService.Instance.CanSeek)
-                PerformSeek(t);
+            PerformSeek(t);
         }
     }
 
@@ -1829,16 +1847,8 @@ public partial class PopupWindow : Window
     private void Play_Click(object sender, RoutedEventArgs e)
     {
         var m = MediaService.Instance;
+        if (!m.CanTogglePlayback) return;
         m.TogglePlayback();
-        bool newPlaying = !m.Playing;
-        btnPlay.ToolTip = newPlaying ? Strings.Pause : Strings.Play;
-        btnPlay.ApplyTemplate();
-        var glyph = btnPlay.Template?.FindName("glyph", btnPlay) as Path;
-        if (glyph != null)
-        {
-            glyph.Data = (Geometry)Application.Current.Resources[newPlaying ? "IcPause" : "IcPlay"];
-            glyph.Margin = new Thickness(0);
-        }
     }
 
     private void Mute_Click(object sender, RoutedEventArgs e)

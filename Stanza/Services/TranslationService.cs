@@ -56,6 +56,7 @@ public class TranslationService : INotifyPropertyChanged
     {
         public long a { get; set; }
         public List<string> l { get; set; }
+        public bool s { get; set; }
     }
 
     private readonly object _cacheGate = new();
@@ -70,7 +71,7 @@ public class TranslationService : INotifyPropertyChanged
     private int _primaryKeyCursor;
     private int _failoverKeyCursor;
 
-    public string State { get; private set; } = "idle"; // idle|translating|ready|error
+    public string State { get; private set; } = "idle"; // idle|translating|ready|skipped|error
     public string ErrorMessage { get; private set; } = "";
     public string ActiveCacheKey { get; private set; } = "";
     public string ActiveRouteLabel { get; private set; } = "";
@@ -144,7 +145,7 @@ public class TranslationService : INotifyPropertyChanged
             return;
         }
 
-        if (key == ActiveCacheKey && State is "ready" or "translating") return;
+        if (key == ActiveCacheKey && State is "ready" or "translating" or "skipped") return;
         if (TryApplyFromCache(key)) return;
 
         if (c.aiTranslateAuto)
@@ -195,12 +196,23 @@ public class TranslationService : INotifyPropertyChanged
             return;
         }
 
-        if (!force && key == ActiveCacheKey && State == "translating")
+        if (!force && key == ActiveCacheKey && State is "translating" or "skipped")
             return;
         if (!force && TryApplyFromCache(key))
             return;
 
         string targetLang = string.IsNullOrWhiteSpace(c.aiTranslateTargetLang) ? "English" : c.aiTranslateTargetLang.Trim();
+
+        var localAssessment = AssessLanguageMatchLocally(sourceLines, targetLang);
+        if (localAssessment == LanguageMatchAssessment.SameLanguage)
+        {
+            CancelPendingRequest();
+            PutCacheEntry(key, Array.Empty<string>(), skipped: true);
+            if (string.Equals(BuildCurrentRequestCacheKey(out _, out _), key, StringComparison.Ordinal))
+                SetState("skipped", "", key, null, "", $"Already in {targetLang}");
+            return;
+        }
+
         var primaryKeys = SecretStore.LoadApiKeys(AppConfig.AiKeyPath);
         var failoverKeys = SecretStore.LoadApiKeys(AppConfig.AiFailoverKeyPath);
 
@@ -221,6 +233,33 @@ public class TranslationService : INotifyPropertyChanged
         _cts = cts;
 
         SetState("translating", "", key, null, "", "");
+
+        if (localAssessment == LanguageMatchAssessment.Ambiguous)
+        {
+            var probeTarget = targets[0];
+            try
+            {
+                bool sameLang = await CheckSameLanguageViaAiAsync(
+                    probeTarget.EndpointUrl, probeTarget.Model, probeTarget.ApiKey, targetLang, sourceLines, cts.Token);
+                if (myReq != Volatile.Read(ref _requestId) || cts.IsCancellationRequested) return;
+                if (sameLang)
+                {
+                    PutCacheEntry(key, Array.Empty<string>(), skipped: true);
+                    if (string.Equals(BuildCurrentRequestCacheKey(out _, out _), key, StringComparison.Ordinal))
+                        SetState("skipped", "", key, null, "", $"Already in {targetLang}");
+                    return;
+                }
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                if (myReq != Volatile.Read(ref _requestId) || cts.IsCancellationRequested) return;
+                Logger.Log($"TranslationService language check skipped: {ex.Message}");
+            }
+        }
 
         Exception lastError = null;
         for (int attempt = 0; attempt < targets.Count; attempt++)
@@ -296,7 +335,7 @@ public class TranslationService : INotifyPropertyChanged
             }
             if (string.IsNullOrWhiteSpace(mdl))
             {
-                if (string.IsNullOrEmpty(slotErr)) slotErr = "Select an AI model in Settings -> Lyrics.";
+                if (string.IsNullOrEmpty(slotErr)) slotErr = "Select an AI model in Settings -> Translation.";
                 return;
             }
 
@@ -315,7 +354,7 @@ public class TranslationService : INotifyPropertyChanged
             }
             else if (string.IsNullOrEmpty(slotErr))
             {
-                slotErr = "Add your API key in Settings -> Lyrics.";
+                slotErr = "Add your API key in Settings -> Translation.";
             }
         }
 
@@ -327,7 +366,7 @@ public class TranslationService : INotifyPropertyChanged
         }
 
         if (targets.Count == 0 && string.IsNullOrEmpty(error))
-            error = "Configure an AI provider and key in Settings -> Lyrics.";
+            error = "Configure an AI provider and key in Settings -> Translation.";
 
         return targets;
     }
@@ -342,7 +381,7 @@ public class TranslationService : INotifyPropertyChanged
         var trimmed = (endpoint ?? "").Trim().TrimEnd('/');
         if (string.IsNullOrEmpty(trimmed))
         {
-            error = "Set an API base URL in Settings -> Lyrics.";
+            error = "Set an API base URL in Settings -> Translation.";
             return false;
         }
         // Auto-upgrade legacy Gemini OpenAI URL that missed /v1beta
@@ -421,7 +460,17 @@ public class TranslationService : INotifyPropertyChanged
             if (_cache.TryGetValue(key, out entry))
                 entry.a = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         }
-        if (entry?.l == null || entry.l.Count == 0) return false;
+        if (entry == null) return false;
+        if (entry.s)
+        {
+            CancelPendingRequest();
+            string targetLang = string.IsNullOrWhiteSpace(App.Config?.aiTranslateTargetLang)
+                ? "English"
+                : App.Config.aiTranslateTargetLang.Trim();
+            SetState("skipped", "", key, null, "", $"Already in {targetLang}");
+            return true;
+        }
+        if (entry.l == null || entry.l.Count == 0) return false;
 
         // Cancel any in-flight translation from an earlier track so it can never overwrite this cache hit
         CancelPendingRequest();
@@ -439,6 +488,239 @@ public class TranslationService : INotifyPropertyChanged
     private static readonly Regex VocalTokenRe = new(
         @"^(o+h+|a+h+|u+h+|e+h+|m+h*m+|h+m+|y+e+a+h*|y+a+h*|l+a+|n+a+|d+a+|b+a+|h+e+y+|y+o+|a+y+|w+h?o+a+h?|skrrt|brr+|dj)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public enum LanguageMatchAssessment
+    {
+        SameLanguage,
+        DifferentLanguage,
+        Ambiguous,
+    }
+
+    public static LanguageMatchAssessment AssessLanguageMatchLocally(IReadOnlyList<string> sourceLines, string targetLang)
+    {
+        if (sourceLines == null || sourceLines.Count == 0)
+            return LanguageMatchAssessment.SameLanguage;
+
+        int totalLetters = 0;
+        int latinLetters = 0;
+        int arabicScriptLetters = 0;
+        int persianSpecificLetters = 0;
+        int cyrillicLetters = 0;
+        int kanaLetters = 0;
+        int hangulLetters = 0;
+        int cjkHanLetters = 0;
+        int greekLetters = 0;
+        int hebrewLetters = 0;
+        int thaiLetters = 0;
+        int meaningfulLines = 0;
+
+        foreach (var raw in sourceLines)
+        {
+            var line = (raw ?? "").Trim();
+            if (string.IsNullOrEmpty(line) || IsVocalizationOnly(line))
+                continue;
+
+            meaningfulLines++;
+            foreach (char ch in line)
+            {
+                if (!char.IsLetter(ch)) continue;
+                totalLetters++;
+
+                if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '\u00C0' && ch <= '\u024F'))
+                    latinLetters++;
+                else if ((ch >= '\u0600' && ch <= '\u06FF') || (ch >= '\u0750' && ch <= '\u077F') ||
+                         (ch >= '\uFB50' && ch <= '\uFDFF') || (ch >= '\uFE70' && ch <= '\uFEFF'))
+                {
+                    arabicScriptLetters++;
+                    if (ch is 'پ' or 'چ' or 'ژ' or 'گ' or 'ک' or 'ی')
+                        persianSpecificLetters++;
+                }
+                else if (ch >= '\u0400' && ch <= '\u04FF')
+                    cyrillicLetters++;
+                else if (ch >= '\u3040' && ch <= '\u30FF')
+                    kanaLetters++;
+                else if ((ch >= '\uAC00' && ch <= '\uD7AF') || (ch >= '\u1100' && ch <= '\u11FF') || (ch >= '\u3130' && ch <= '\u318F'))
+                    hangulLetters++;
+                else if (ch >= '\u4E00' && ch <= '\u9FFF')
+                    cjkHanLetters++;
+                else if (ch >= '\u0370' && ch <= '\u03FF')
+                    greekLetters++;
+                else if (ch >= '\u0590' && ch <= '\u05FF')
+                    hebrewLetters++;
+                else if (ch >= '\u0E00' && ch <= '\u0E7F')
+                    thaiLetters++;
+            }
+        }
+
+        if (meaningfulLines == 0 || totalLetters == 0)
+            return LanguageMatchAssessment.SameLanguage;
+
+        double latinRatio = (double)latinLetters / totalLetters;
+        var l = (targetLang ?? "").Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(l))
+            return LanguageMatchAssessment.Ambiguous;
+
+        if (!IsNonLatinTargetLanguage(targetLang))
+            return latinRatio < 0.15 ? LanguageMatchAssessment.DifferentLanguage : LanguageMatchAssessment.Ambiguous;
+
+        if (latinRatio >= 0.20)
+            return LanguageMatchAssessment.DifferentLanguage;
+
+        if (l is "persian" or "farsi" || l.Contains("فارسی"))
+        {
+            double arRatio = (double)arabicScriptLetters / totalLetters;
+            if (arRatio < 0.15) return LanguageMatchAssessment.DifferentLanguage;
+            if (arRatio >= 0.80 && (persianSpecificLetters >= 2 || (totalLetters <= 40 && persianSpecificLetters >= 1)))
+                return LanguageMatchAssessment.SameLanguage;
+            return LanguageMatchAssessment.Ambiguous;
+        }
+
+        if (l is "arabic" || l.Contains("عرب"))
+        {
+            double arRatio = (double)arabicScriptLetters / totalLetters;
+            if (arRatio < 0.15) return LanguageMatchAssessment.DifferentLanguage;
+            if (persianSpecificLetters >= 2) return LanguageMatchAssessment.DifferentLanguage;
+            return LanguageMatchAssessment.Ambiguous;
+        }
+
+        if (l == "japanese")
+        {
+            double jpRatio = (double)(kanaLetters + cjkHanLetters) / totalLetters;
+            if ((double)kanaLetters / totalLetters >= 0.15 && jpRatio >= 0.80) return LanguageMatchAssessment.SameLanguage;
+            if (jpRatio < 0.15) return LanguageMatchAssessment.DifferentLanguage;
+            return LanguageMatchAssessment.Ambiguous;
+        }
+
+        if (l == "korean")
+        {
+            double krRatio = (double)hangulLetters / totalLetters;
+            if (krRatio >= 0.80) return LanguageMatchAssessment.SameLanguage;
+            if (krRatio < 0.10) return LanguageMatchAssessment.DifferentLanguage;
+            return LanguageMatchAssessment.Ambiguous;
+        }
+
+        if (l is "chinese" or "mandarin" or "cantonese")
+        {
+            double zhRatio = (double)cjkHanLetters / totalLetters;
+            if (zhRatio >= 0.80 && kanaLetters == 0) return LanguageMatchAssessment.SameLanguage;
+            if (zhRatio < 0.15) return LanguageMatchAssessment.DifferentLanguage;
+            return LanguageMatchAssessment.Ambiguous;
+        }
+
+        if (l == "greek")
+        {
+            double r = (double)greekLetters / totalLetters;
+            return r >= 0.80 ? LanguageMatchAssessment.SameLanguage : r < 0.15 ? LanguageMatchAssessment.DifferentLanguage : LanguageMatchAssessment.Ambiguous;
+        }
+
+        if (l == "hebrew")
+        {
+            double r = (double)hebrewLetters / totalLetters;
+            return r >= 0.80 ? LanguageMatchAssessment.SameLanguage : r < 0.15 ? LanguageMatchAssessment.DifferentLanguage : LanguageMatchAssessment.Ambiguous;
+        }
+
+        if (l == "thai")
+        {
+            double r = (double)thaiLetters / totalLetters;
+            return r >= 0.80 ? LanguageMatchAssessment.SameLanguage : r < 0.15 ? LanguageMatchAssessment.DifferentLanguage : LanguageMatchAssessment.Ambiguous;
+        }
+
+        if (l is "russian" or "ukrainian" or "belarusian" or "bulgarian")
+        {
+            if ((double)cyrillicLetters / totalLetters < 0.15) return LanguageMatchAssessment.DifferentLanguage;
+            return LanguageMatchAssessment.Ambiguous;
+        }
+
+        return LanguageMatchAssessment.Ambiguous;
+    }
+
+    public static string BuildLanguageDetectionSample(IReadOnlyList<string> sourceLines)
+    {
+        if (sourceLines == null || sourceLines.Count == 0) return "";
+        var candidates = new List<string>();
+        foreach (var raw in sourceLines)
+        {
+            var t = (raw ?? "").Trim();
+            if (!string.IsNullOrEmpty(t) && !IsVocalizationOnly(t))
+                candidates.Add(t);
+        }
+        if (candidates.Count == 0) return "";
+
+        const int maxSampleLines = 6;
+        const int maxChars = 420;
+        var selected = new List<string>(maxSampleLines);
+        if (candidates.Count <= maxSampleLines)
+        {
+            selected.AddRange(candidates);
+        }
+        else
+        {
+            for (int i = 0; i < maxSampleLines; i++)
+            {
+                int idx = (int)Math.Round(i * (candidates.Count - 1.0) / (maxSampleLines - 1.0));
+                selected.Add(candidates[idx]);
+            }
+        }
+
+        var sb = new StringBuilder();
+        foreach (var line in selected)
+        {
+            string clipped = line.Length > 100 ? line[..100] : line;
+            if (sb.Length > 0) sb.Append('\n');
+            if (sb.Length + clipped.Length > maxChars) break;
+            sb.Append(clipped);
+        }
+        return sb.ToString();
+    }
+
+    public static bool? ParseSameLanguageResponse(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        string cleaned = raw.Trim();
+
+        int objStart = cleaned.IndexOf('{');
+        int objEnd = cleaned.LastIndexOf('}');
+        if (objStart >= 0 && objEnd > objStart)
+        {
+            string objJson = cleaned[objStart..(objEnd + 1)];
+            try
+            {
+                using var doc = JsonDocument.Parse(objJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                    doc.RootElement.TryGetProperty("same_language", out var prop))
+                {
+                    if (prop.ValueKind == JsonValueKind.True) return true;
+                    if (prop.ValueKind == JsonValueKind.False) return false;
+                    if (prop.ValueKind == JsonValueKind.String && bool.TryParse(prop.GetString(), out bool parsed))
+                        return parsed;
+                }
+            }
+            catch { }
+        }
+
+        var m = Regex.Match(cleaned, @"""same_language""\s*:\s*(true|false)", RegexOptions.IgnoreCase);
+        if (m.Success)
+            return string.Equals(m.Groups[1].Value, "true", StringComparison.OrdinalIgnoreCase);
+
+        return null;
+    }
+
+    private static async Task<bool> CheckSameLanguageViaAiAsync(
+        string url, string model, string apiKey, string targetLang, IReadOnlyList<string> sourceLines, CancellationToken ct)
+    {
+        string sample = BuildLanguageDetectionSample(sourceLines);
+        if (string.IsNullOrWhiteSpace(sample))
+            return true;
+
+        string systemPrompt =
+            $"You are a language detector. Determine if the provided song lyrics are predominantly (80%+) already written in {targetLang} " +
+            "(ignoring vocalizations like ooh, yeah, la-la). If a significant portion is in another language or Romanized from another language, return false. " +
+            "Respond ONLY with valid JSON: {\"same_language\": true} or {\"same_language\": false}.";
+
+        int maxTokens = IsOpenAiReasoningModel(model) ? 256 : 64;
+        string raw = await SendChatCompletionAsync(url, model, apiKey, systemPrompt, sample, maxTokens, ct);
+        return ParseSameLanguageResponse(raw) ?? false;
+    }
 
     public static bool IsNonLatinTargetLanguage(string targetLang)
     {
@@ -1200,7 +1482,7 @@ public class TranslationService : INotifyPropertyChanged
     }
 
     // ── Persistent cache ─────────────────────────────────────────────────────
-    public void PutCacheEntry(string key, IReadOnlyList<string> lines, long? accessTimeMs = null)
+    public void PutCacheEntry(string key, IReadOnlyList<string> lines, long? accessTimeMs = null, bool skipped = false)
     {
         if (string.IsNullOrEmpty(key) || lines == null) return;
         lock (_cacheGate)
@@ -1208,7 +1490,8 @@ public class TranslationService : INotifyPropertyChanged
             _cache[key] = new CacheEntry
             {
                 a = accessTimeMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                l = new List<string>(lines),
+                l = skipped ? new List<string>() : new List<string>(lines),
+                s = skipped,
             };
             _cacheDirty = true;
         }
@@ -1261,6 +1544,7 @@ public class TranslationService : INotifyPropertyChanged
             {
                 a = kv.Value.a,
                 l = kv.Value.l != null ? new List<string>(kv.Value.l) : null,
+                s = kv.Value.s,
             },
             StringComparer.Ordinal);
     }

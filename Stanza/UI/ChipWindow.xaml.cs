@@ -152,7 +152,7 @@ public partial class ChipWindow : Window
                 {
                     App.Config.aiTranslateEnabled = true;
                     App.Config.aiTranslateChipMode = "translated";
-                    if (TranslationService.Instance.State is not ("ready" or "translating"))
+                    if (TranslationService.Instance.State is not ("ready" or "translating" or "skipped"))
                         _ = TranslationService.Instance.TranslateCurrentAsync(force: false);
                 }
                 else
@@ -668,11 +668,13 @@ public partial class ChipWindow : Window
         var candidates = runs.Where(r => r.e - r.s >= chipWpx + 8).ToList();
         if (candidates.Count == 0) return null;
 
-        var (s0, e0) = App.Config.taskbarAlign == "left"
+        bool alignLeft = App.Config.taskbarAlign == "left";
+        var (s0, e0) = alignLeft
             ? candidates.First()
             : candidates.Last();
-        int gapW = e0 - s0;
-        int leftPx = s0 + Math.Max(4, (gapW - chipWpx) / 2);
+        int leftPx = alignLeft
+            ? s0 + 4
+            : Math.Max(s0 + 4, e0 - chipWpx - 4);
         return (_occBar.Left + leftPx) / _occScale;
     }
 

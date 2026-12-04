@@ -6,7 +6,7 @@ namespace Stanza.Models;
 public static class Strings
 {
     public const string AppName = "Stanza";
-    public const string MediaChip = "Media Chip";
+    public const string MediaChip = "Stanza";
     public const string NoSongPlaying = "No song playing";
     public const string NoPlayer = "No player";
     public const string NowPlaying = "Now playing";

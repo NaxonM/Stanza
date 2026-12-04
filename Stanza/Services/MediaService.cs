@@ -26,6 +26,7 @@ public class MediaService : INotifyPropertyChanged
     private readonly List<SessionWrap> _sessions = new();
     private DispatcherTimer _tick;                  // 250ms position cadence (main.qml Timer)
     private string _lastActiveIdentity = "";
+    private long _activityCounter;
     private int _artKey = 0;                        // cheap change detector for artwork
 
     // Coalescing refresh task runner
@@ -66,6 +67,14 @@ public class MediaService : INotifyPropertyChanged
 
     private bool _canGoPrevious;
     public bool CanGoPrevious { get => _canGoPrevious; private set => Set(ref _canGoPrevious, value); }
+
+    private bool _canPlay = true;
+    public bool CanPlay { get => _canPlay; private set => Set(ref _canPlay, value); }
+
+    private bool _canPause = true;
+    public bool CanPause { get => _canPause; private set => Set(ref _canPause, value); }
+
+    public bool CanTogglePlayback => Ready && (Playing ? CanPause : CanPlay);
 
     private bool _canSeek;
     public bool CanSeek { get => _canSeek; private set => Set(ref _canSeek, value); }
@@ -126,7 +135,9 @@ public class MediaService : INotifyPropertyChanged
         bool IsShuffleActive,
         bool CanShuffle,
         int LoopStatus,
-        bool CanLoop);
+        bool CanLoop,
+        bool CanPlay = true,
+        bool CanPause = true);
 
     public readonly record struct MediaSnapshot(
         string Title,
@@ -307,6 +318,7 @@ public class MediaService : INotifyPropertyChanged
         public string Identity = "";
         public string Aumid = "";
         public bool IsSpotify;
+        public long LastActivitySeq;
 
         private Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSession, MediaPropertiesChangedEventArgs> _mediaPropsHandler;
         private Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs> _playbackInfoHandler;
@@ -316,8 +328,22 @@ public class MediaService : INotifyPropertyChanged
         {
             Unhook();
             if (S == null) return;
-            _mediaPropsHandler = (_, _) => owner.Post(onAny);
-            _playbackInfoHandler = (_, _) => owner.Post(onAny);
+            void RecordIfPlayingAndRefresh()
+            {
+                try
+                {
+                    if (S?.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                    {
+                        LastActivitySeq = System.Threading.Interlocked.Increment(ref owner._activityCounter);
+                        if (!string.IsNullOrEmpty(Identity))
+                            owner._lastActiveIdentity = Identity;
+                    }
+                }
+                catch { }
+                onAny();
+            }
+            _mediaPropsHandler = (_, _) => owner.Post(RecordIfPlayingAndRefresh);
+            _playbackInfoHandler = (_, _) => owner.Post(RecordIfPlayingAndRefresh);
             _timelinePropsHandler = (_, _) => owner.Post(() =>
             {
                 if (ReferenceEquals(this, owner._current))
@@ -402,6 +428,16 @@ public class MediaService : INotifyPropertyChanged
                     var w = new SessionWrap { S = s, Aumid = aumid };
                     w.Identity = ResolveIdentity(w.Aumid, s);
                     w.IsSpotify = IsSpotify(w.Aumid, w.Identity);
+                    try
+                    {
+                        if (s.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                        {
+                            w.LastActivitySeq = System.Threading.Interlocked.Increment(ref _activityCounter);
+                            if (!string.IsNullOrEmpty(w.Identity))
+                                _lastActiveIdentity = w.Identity;
+                        }
+                    }
+                    catch { }
                     w.Hook(this, () => RefreshCurrent());
                     newWrappers.Add(w);
                 }
@@ -461,6 +497,47 @@ public class MediaService : INotifyPropertyChanged
         Raise(nameof(Identities));
     }
 
+    public readonly record struct SessionCandidate(
+        string Identity,
+        bool IsSpotify,
+        bool IsPlaying,
+        long LastActivitySeq);
+
+    public static int SelectConfiguredSessionIndex(
+        IReadOnlyList<SessionCandidate> candidates,
+        string mode,
+        string pinName,
+        string lastName)
+    {
+        if (candidates == null || candidates.Count == 0) return -1;
+        string pinLow = (pinName ?? "").Trim().ToLowerInvariant();
+        string lastLow = (lastName ?? "").Trim().ToLowerInvariant();
+
+        int pin = -1, spotify = -1, playing = -1, last = -1, first = 0;
+        long bestPlayingSeq = long.MinValue;
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            var c = candidates[i];
+            if (c.IsSpotify && spotify < 0) spotify = i;
+            var low = (c.Identity ?? "").ToLowerInvariant();
+            if (pinLow.Length > 0 && low == pinLow && pin < 0) pin = i;
+            if (lastLow.Length > 0 && low == lastLow && last < 0) last = i;
+            if (c.IsPlaying && (playing < 0 || c.LastActivitySeq > bestPlayingSeq))
+            {
+                playing = i;
+                bestPlayingSeq = c.LastActivitySeq;
+            }
+        }
+
+        return mode switch
+        {
+            "pin" => pin >= 0 ? pin : (playing >= 0 ? playing : (last >= 0 ? last : first)),
+            "preferSpotify" => spotify >= 0 ? spotify : (playing >= 0 ? playing : (last >= 0 ? last : first)),
+            _ => playing >= 0 ? playing : (last >= 0 ? last : first),
+        };
+    }
+
     // ── follow-mode selection (port of selectConfiguredPlayer) ──────────────
     private SessionWrap PickConfiguredSession()
     {
@@ -468,41 +545,30 @@ public class MediaService : INotifyPropertyChanged
         var mode = cfg?.playerFollowMode is "pin" or "any" or "preferSpotify"
             ? cfg.playerFollowMode
             : (string.IsNullOrWhiteSpace(cfg?.playerIdentity) ? "any" : "preferSpotify");
-        var pinName = (cfg?.playerIdentity ?? "").Trim().ToLowerInvariant();
-        var lastName = _lastActiveIdentity.ToLowerInvariant();
+        var pinName = (cfg?.playerIdentity ?? "").Trim();
+        var lastName = _lastActiveIdentity;
 
-        SessionWrap pin = null, spotify = null, playing = null, last = null, first = null;
         lock (_sessions)
         {
+            if (_sessions.Count == 0) return null;
+            var candidates = new List<SessionCandidate>(_sessions.Count);
             foreach (var w in _sessions)
             {
-                if (first == null) first = w;
-                if (w.IsSpotify && spotify == null) spotify = w;
-                var low = (w.Identity ?? "").ToLowerInvariant();
-                if (pinName.Length > 0 && low == pinName && pin == null) pin = w;
-                if (lastName.Length > 0 && low == lastName && last == null) last = w;
-                if (playing == null)
+                bool isPlaying = false;
+                try
                 {
-                    try
-                    {
-                        if (w.S?.GetPlaybackInfo()?.PlaybackStatus
-                                == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
-                            playing = w;
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log($"GetPlaybackInfo in PickConfiguredSession failed: {ex.Message}");
-                    }
+                    isPlaying = w.S?.GetPlaybackInfo()?.PlaybackStatus
+                        == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
                 }
+                catch (Exception ex)
+                {
+                    Logger.Log($"GetPlaybackInfo in PickConfiguredSession failed: {ex.Message}");
+                }
+                candidates.Add(new SessionCandidate(w.Identity ?? "", w.IsSpotify, isPlaying, w.LastActivitySeq));
             }
+            int idx = SelectConfiguredSessionIndex(candidates, mode, pinName, lastName);
+            return idx >= 0 ? _sessions[idx] : null;
         }
-
-        return mode switch
-        {
-            "pin" => pin ?? playing ?? last ?? first,
-            "preferSpotify" => spotify ?? playing ?? last ?? first,
-            _ => playing ?? last ?? first,
-        };
     }
 
     public void SelectConfiguredPlayer()
@@ -640,6 +706,8 @@ public class MediaService : INotifyPropertyChanged
             Length = 0;
             CanGoNext = false;
             CanGoPrevious = false;
+            CanPlay = false;
+            CanPause = false;
             CanSeek = false;
             CanControl = false;
             CanRaise = false;
@@ -703,7 +771,9 @@ public class MediaService : INotifyPropertyChanged
                 Windows.Media.MediaPlaybackAutoRepeatMode.List => 2,
                 _ => 0,
             },
-            CanLoop: pi.Controls?.IsRepeatEnabled == true);
+            CanLoop: pi.Controls?.IsRepeatEnabled == true,
+            CanPlay: pi.Controls?.IsPlayEnabled != false,
+            CanPause: pi.Controls?.IsPauseEnabled != false);
 
         var mediaSnap = new MediaSnapshot(
             Title: mp?.Title,
@@ -765,6 +835,8 @@ public class MediaService : INotifyPropertyChanged
 
         CanGoNext = pb.CanGoNext;
         CanGoPrevious = pb.CanGoPrevious;
+        CanPlay = ready && pb.CanPlay;
+        CanPause = ready && pb.CanPause;
         CanSeek = ready && pb.CanSeek;
         CanControl = true;
         CanRaise = ready;

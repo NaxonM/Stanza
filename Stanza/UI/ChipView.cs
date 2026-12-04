@@ -933,14 +933,15 @@ public class ChipView : Grid
 
         if (_isTaskbarMode)
         {
-            double maxTitle = Math.Max(8.5, Math.Floor((_titleRow.SlotHeight / 1.33) * 2.0) / 2.0);
-            double maxArtist = Math.Max(8.0, Math.Floor((_artistRow.SlotHeight / 1.33) * 2.0) / 2.0);
-            double maxLyric = Math.Max(9.0, Math.Floor((_lyricCurrentRow.SlotHeight / 1.33) * 2.0) / 2.0);
+            double availTextH = Math.Max(24, _targetHeight - 4);
+            double maxTitle = Math.Max(8.5, Math.Floor(((availTextH * (c.showArtist ? 0.54 : 0.90)) / 1.33) * 2.0) / 2.0);
+            double maxArtist = Math.Max(8.0, Math.Floor(((availTextH * 0.44) / 1.33) * 2.0) / 2.0);
+            double maxLyric = Math.Max(9.0, Math.Floor((availTextH / 1.33) * 2.0) / 2.0);
             if (_targetHeight < 34)
             {
                 titleSize = Math.Min(titleSize, Math.Min(12, maxTitle));
                 artistSize = Math.Min(artistSize, Math.Min(10.5, maxArtist));
-                lyricsSize = Math.Min(lyricsSize, Math.Min(11, maxLyric));
+                lyricsSize = Math.Min(lyricsSize, Math.Min(13, maxLyric));
             }
             else
             {
@@ -948,6 +949,18 @@ public class ChipView : Grid
                 artistSize = Math.Min(artistSize, maxArtist);
                 lyricsSize = Math.Min(lyricsSize, maxLyric);
             }
+            _titleRow.SlotHeight = Math.Max(13, Math.Min(availTextH, Math.Ceiling(titleSize * 1.35)));
+            _artistRow.SlotHeight = Math.Max(11, Math.Min(availTextH, Math.Ceiling(artistSize * 1.35)));
+            _lyricCurrentRow.SlotHeight = Math.Max(15, Math.Min(availTextH, Math.Ceiling(lyricsSize * 1.35)));
+        }
+        else
+        {
+            _titleRow.SlotHeight = Math.Max(22, Math.Ceiling(titleSize * 1.35));
+            _artistRow.SlotHeight = Math.Max(18, Math.Ceiling(artistSize * 1.35));
+            _lyricCurrentRow.SlotHeight = Math.Max(18, Math.Ceiling(lyricsSize * 1.35));
+            double infoH = _titleRow.SlotHeight + (c.showArtist ? _artistRow.SlotHeight + Math.Clamp(c.titleArtistSpacing, 0, 20) : 0);
+            double contentH = Math.Max(c.showAlbumCover ? _art.Height : 0, Math.Max(infoH, _lyricCurrentRow.SlotHeight));
+            Height = Math.Max(48, contentH + 8);
         }
 
         _titleRow.Text.FontFamily = _lineFontFamily;
@@ -1020,21 +1033,19 @@ public class ChipView : Grid
         catch { return fallback; }
     }
 
-    private static Color EnsureReadableOnDark(Color c, double minLuminance = 0.42)
+    private static Color ResolveEffectiveBackgroundColor()
     {
-        double r = c.R / 255.0;
-        double g = c.G / 255.0;
-        double b = c.B / 255.0;
-        double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        if (lum >= minLuminance) return c;
-
-        double factor = (minLuminance - lum) / (1.0 - lum + 0.001);
-        factor = Math.Clamp(factor, 0.30, 0.75);
-        byte nr = (byte)Math.Clamp(c.R + (255 - c.R) * factor, 0, 255);
-        byte ng = (byte)Math.Clamp(c.G + (255 - c.G) * factor, 0, 255);
-        byte nb = (byte)Math.Clamp(c.B + (255 - c.B) * factor, 0, 255);
-        return Color.FromRgb(nr, ng, nb);
+        var c = App.Config;
+        bool onTaskbarOrDesktop = c != null && ((c.chipMode == "taskbar" && c.taskbarBlend) || c.transparentBackground);
+        if (onTaskbarOrDesktop && ArtworkPalette.IsWindowsTaskbarLight())
+            return Color.FromRgb(0xF3, 0xF3, 0xF3);
+        return onTaskbarOrDesktop
+            ? Color.FromRgb(0x1C, 0x1C, 0x1C)
+            : Color.FromRgb(0x14, 0x15, 0x1B);
     }
+
+    private static Color EnsureReadableOnDark(Color c, double minLuminance = 0.42)
+        => ArtworkPalette.EnsureReadableOn(c, ResolveEffectiveBackgroundColor(), 5.2);
 
     // ── Media & Lyrics state updates ─────────────────────────────────────────
     public void OnMediaPropertyChanged(string prop)

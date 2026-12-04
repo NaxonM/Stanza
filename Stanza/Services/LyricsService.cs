@@ -879,6 +879,10 @@ public class LyricsService : INotifyPropertyChanged
         _userMap.Clear();
         SaveUserMap();
         Raise(nameof(UserCount), nameof(HasUserLyrics));
+        if (!string.IsNullOrEmpty(LastTrack) || !string.IsNullOrEmpty(LastArtist))
+            Request(LastTrack, LastArtist, LastAlbum, LastLengthSec);
+        else if (State is "synced" or "unsynced")
+            Reset();
     }
 
     // ── user lyrics editor (LyricsClient saveUserLyrics etc.) ───────────────

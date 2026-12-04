@@ -351,8 +351,8 @@
                             <Grid.OpacityMask>
                                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                     <GradientStop Color="#00000000" Offset="0.0"/>
-                                    <GradientStop Color="#FF000000" Offset="0.18"/>
-                                    <GradientStop Color="#FF000000" Offset="0.80"/>
+                                    <GradientStop Color="#FF000000" Offset="0.08"/>
+                                    <GradientStop Color="#FF000000" Offset="0.88"/>
                                     <GradientStop Color="#00000000" Offset="1.0"/>
                                 </LinearGradientBrush>
                             </Grid.OpacityMask>
@@ -365,7 +365,7 @@
                                           TextOptions.TextRenderingMode="ClearType"
                                           TextOptions.TextHintingMode="Fixed"
                                           SnapsToDevicePixels="True" UseLayoutRounding="True">
-                                <StackPanel x:Name="lyricsList" Margin="14,24,14,36"
+                                <StackPanel x:Name="lyricsList" Margin="14,36,14,44"
                                             TextOptions.TextFormattingMode="Display"
                                             TextOptions.TextRenderingMode="ClearType"
                                             TextOptions.TextHintingMode="Fixed"
@@ -380,7 +380,7 @@
                                           TextOptions.TextHintingMode="Fixed"
                                           SnapsToDevicePixels="True" UseLayoutRounding="True">
                                 <TextBlock x:Name="plainText" TextWrapping="Wrap" TextAlignment="Center"
-                                           Opacity="0.88" Margin="20,16,20,28" Foreground="#FFFFFF"
+                                           Opacity="0.88" Margin="20,24,20,28" Foreground="#FFFFFF"
                                            TextOptions.TextFormattingMode="Display"
                                            TextOptions.TextRenderingMode="ClearType"
                                            TextOptions.TextHintingMode="Fixed"/>
@@ -579,6 +579,7 @@
                                Typography.NumeralAlignment="Tabular"/>
                     <Slider x:Name="seekSlider" Grid.Column="1" Margin="8,0"
                             Style="{StaticResource SeekSliderStyle}"
+                            ToolTipService.ShowOnDisabled="True"
                             Focusable="True"
                             Minimum="0" Maximum="1" Tag="{StaticResource AccentFallback}"
                             Foreground="#5BB4C6"

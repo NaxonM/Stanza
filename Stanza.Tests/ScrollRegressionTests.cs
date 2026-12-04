@@ -641,7 +641,12 @@ public class ScrollRegressionTests
                 Assert.False(bareIgnored);
                 Assert.True(SettingsWindow.TryFormatCapturedShortcut(Key.K, Key.None, ModifierKeys.Control | ModifierKeys.Alt, out string combo, out _, out _));
                 Assert.Equal("Ctrl+Alt+K", combo);
-                Assert.True(SettingsWindow.TryFormatCapturedShortcut(Key.Escape, Key.None, ModifierKeys.None, out _, out bool isClear, out _));
+                Assert.False(SettingsWindow.TryFormatCapturedShortcut(Key.Escape, Key.None, ModifierKeys.None, out _, out bool escClear, out bool escIgnored));
+                Assert.False(escClear);
+                Assert.True(escIgnored);
+                Assert.False(SettingsWindow.TryFormatCapturedShortcut(Key.Tab, Key.None, ModifierKeys.Shift, out _, out _, out bool shiftTabIgnored));
+                Assert.True(shiftTabIgnored);
+                Assert.True(SettingsWindow.TryFormatCapturedShortcut(Key.Delete, Key.None, ModifierKeys.None, out _, out bool isClear, out _));
                 Assert.True(isClear);
             }
             finally

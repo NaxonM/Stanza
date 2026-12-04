@@ -19,18 +19,23 @@
             <Setter Property="Background" Value="#FF1B1C24"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Focusable" Value="True"/>
             <Setter Property="Height" Value="52"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" CornerRadius="12" Background="{TemplateBinding Background}" Padding="16,0">
+                        <Border x:Name="bd" CornerRadius="12" Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent" BorderThickness="1" Padding="16,0">
                             <ContentPresenter VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="#FF232530"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#FF232530"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#FF4B6BFB"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -72,17 +77,17 @@
 
                     <!-- Nav items -->
                     <RadioButton x:Name="navAppearance" Grid.Row="1" Style="{StaticResource NavItem}" GroupName="nav"
-                                 Content="Appearance" Checked="Nav_Checked" IsChecked="True"/>
+                                 Content="Appearance" AutomationProperties.Name="Appearance" Checked="Nav_Checked" IsChecked="True"/>
                     <RadioButton x:Name="navLyrics" Grid.Row="2" Style="{StaticResource NavItem}" GroupName="nav"
-                                 Content="Lyrics" Checked="Nav_Checked"/>
+                                 Content="Lyrics" AutomationProperties.Name="Lyrics" Checked="Nav_Checked"/>
                     <RadioButton x:Name="navTranslation" Grid.Row="3" Style="{StaticResource NavItem}" GroupName="nav"
-                                 Content="Translation" Checked="Nav_Checked"/>
+                                 Content="Translation" AutomationProperties.Name="Translation" Checked="Nav_Checked"/>
                     <RadioButton x:Name="navPlayer" Grid.Row="4" Style="{StaticResource NavItem}" GroupName="nav"
-                                 Content="Behavior" Checked="Nav_Checked"/>
+                                 Content="Behavior" AutomationProperties.Name="Behavior" Checked="Nav_Checked"/>
                     <RadioButton x:Name="navData" Grid.Row="5" Style="{StaticResource NavItem}" GroupName="nav"
-                                 Content="Data" Checked="Nav_Checked"/>
+                                 Content="Data" AutomationProperties.Name="Data" Checked="Nav_Checked"/>
                     <RadioButton x:Name="navAbout" Grid.Row="6" Style="{StaticResource NavItem}" GroupName="nav"
-                                 Content="About" Checked="Nav_Checked"/>
+                                 Content="About" AutomationProperties.Name="About" Checked="Nav_Checked"/>
 
                     <!-- Footer: Version -->
                     <TextBlock x:Name="versionText" Grid.Row="8" FontSize="12" Foreground="#FF9AA0B4"
@@ -101,7 +106,8 @@
                 <Grid Grid.Row="0" Background="Transparent" MouseDown="TitleBar_MouseDown">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,8,0">
                         <Button x:Name="btnMinimize" Width="30" Height="26" Background="Transparent" BorderThickness="0"
-                                Foreground="#FF9AA0B4" Cursor="Hand" Focusable="False" Click="MinimizeButton_Click">
+                                Foreground="#FF9AA0B4" Cursor="Hand" Focusable="False"
+                                AutomationProperties.Name="Minimize" Click="MinimizeButton_Click">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="4">
@@ -118,7 +124,8 @@
                             </Button.Template>
                         </Button>
                         <Button x:Name="btnClose" Width="30" Height="26" Background="Transparent" BorderThickness="0"
-                                Foreground="#FF9AA0B4" Cursor="Hand" Focusable="False" Click="CloseButton_Click" Margin="2,0,0,0">
+                                Foreground="#FF9AA0B4" Cursor="Hand" Focusable="False"
+                                AutomationProperties.Name="Close" Click="CloseButton_Click" Margin="2,0,0,0">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="4">
@@ -265,6 +272,7 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Style="{StaticResource RowTitle}" Text="Album cover"/>
                                         <ToggleButton x:Name="showAlbumCover" Grid.Column="1" Style="{StaticResource Switch}"
+                                                      AutomationProperties.Name="Album cover"
                                                       VerticalAlignment="Center" Checked="Changed" Unchecked="Changed"/>
                                     </Grid>
 
@@ -489,6 +497,7 @@
 
                             <!-- Collapsible Fonts & Colours Drawer -->
                             <Button x:Name="btnToggleFontsColors" Style="{StaticResource DrawerButton}"
+                                    AutomationProperties.Name="Fonts, sizes and colours"
                                     Click="ToggleFontsColors_Click" Margin="0,0,0,10">
                                 <Grid VerticalAlignment="Center">
                                     <Grid.ColumnDefinitions>
@@ -854,6 +863,7 @@
                                             <TextBlock Style="{StaticResource RowDesc}" Text="BYOK OpenAI-compatible translation"/>
                                         </StackPanel>
                                         <ToggleButton x:Name="aiTranslateEnabled" Grid.Column="1" Style="{StaticResource Switch}"
+                                                      AutomationProperties.Name="Enable AI translation"
                                                       VerticalAlignment="Center" Checked="Changed" Unchecked="Changed"/>
                                     </Grid>
 
@@ -866,6 +876,7 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Style="{StaticResource RowTitle}" Text="Auto-translate on track change"/>
                                         <ToggleButton x:Name="aiTranslateAuto" Grid.Column="1" Style="{StaticResource Switch}"
+                                                      AutomationProperties.Name="Auto-translate on track change"
                                                       VerticalAlignment="Center" Checked="Changed" Unchecked="Changed"/>
                                     </Grid>
 
@@ -878,6 +889,7 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Style="{StaticResource RowTitle}" Text="Target language"/>
                                         <ComboBox x:Name="aiTargetLang" Grid.Column="1" Width="190" IsEditable="True"
+                                                  AutomationProperties.Name="Target language"
                                                   VerticalAlignment="Center" SelectionChanged="Changed">
                                             <ComboBoxItem Content="English"/>
                                             <ComboBoxItem Content="Persian"/>
@@ -1003,6 +1015,7 @@
 
                             <!-- Collapsible Advanced & Failover Drawer -->
                             <Button x:Name="btnToggleAiAdvanced" Style="{StaticResource DrawerButton}"
+                                    AutomationProperties.Name="Endpoint URL &amp; backup failover"
                                     Click="ToggleAiAdvanced_Click" Margin="0,0,0,10">
                                 <Grid VerticalAlignment="Center">
                                     <Grid.ColumnDefinitions>
