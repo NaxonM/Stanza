@@ -55,6 +55,7 @@ public partial class App : Application
     private Forms.NotifyIcon _tray;
     private Forms.ToolStripMenuItem _miArt;
     private Forms.ToolStripMenuItem _miArtist;
+    private Forms.ToolStripMenuItem _miClickThrough;
     private Forms.ToolStripMenuItem _miAutostart;
     private Forms.ToolStripMenuItem _miTrayPlay;
     private ChipWindow _chip;
@@ -470,6 +471,13 @@ public partial class App : Application
             Config.Save();
             ConfigChangedReload();
         };
+        _miClickThrough = new Forms.ToolStripMenuItem("Click-through") { Checked = Config.clickThrough };
+        _miClickThrough.Click += (_, _) =>
+        {
+            Config.clickThrough = _miClickThrough.Checked = !Config.clickThrough;
+            Config.Save();
+            ConfigChangedReload();
+        };
         _miAutostart = new Forms.ToolStripMenuItem(Strings.Autostart) { Checked = Config.autostart };
         _miAutostart.Click += (_, _) =>
         {
@@ -479,6 +487,7 @@ public partial class App : Application
         };
         menu.Items.Add(_miArt);
         menu.Items.Add(_miArtist);
+        menu.Items.Add(_miClickThrough);
         menu.Items.Add(_miAutostart);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(Strings.ResetPosition, null, (_, _) => ResetChipPosition());
@@ -497,6 +506,8 @@ public partial class App : Application
             miRaise.Enabled = m.CanRaise;
             _miArt.Checked = Config.showAlbumCover;
             _miArtist.Checked = Config.showArtist;
+            _miClickThrough.Checked = Config.clickThrough;
+            _miClickThrough.Enabled = Config.chipMode != "taskbar";
             _miAutostart.Checked = Config.autostart;
         };
         _tray.ContextMenuStrip = menu;

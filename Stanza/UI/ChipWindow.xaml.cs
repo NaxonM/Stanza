@@ -51,7 +51,7 @@ public partial class ChipWindow : Window
         view.PopupRequested += () => App.Instance.OpenPopup();
 
         MouseEnter += (_, _) => view.SetHover(true);
-        MouseLeave += (_, _) => view.SetHover(false);
+        MouseLeave += (_, _) => { if (!IsMouseOver) view.SetHover(false); };
         view.SizeChanged += (_, _) => SyncTaskbarWidth();
         SizeChanged += (_, _) =>
         {
@@ -140,35 +140,130 @@ public partial class ChipWindow : Window
         menu.Items.Add(miRaise);
         menu.Items.Add(miCopy);
         menu.Items.Add(new System.Windows.Controls.Separator());
+        var modeMenu = new System.Windows.Controls.MenuItem { Header = "Mode" };
+        void ApplyQuickMode(Action<AppConfig> apply)
+        {
+            if (App.Config == null) return;
+            apply(App.Config);
+            App.Config.Save();
+            App.Instance?.ConfigChangedReload();
+        }
+        var miModeTaskbar = new System.Windows.Controls.MenuItem { Header = "Taskbar", IsCheckable = true };
+        miModeTaskbar.Click += (_, _) => ApplyQuickMode(c =>
+        {
+            c.chipMode = "taskbar";
+            c.chipOrientation = "horizontal";
+        });
+        var miModeCompact = new System.Windows.Controls.MenuItem { Header = "Floating — Compact", IsCheckable = true };
+        miModeCompact.Click += (_, _) => ApplyQuickMode(c =>
+        {
+            c.chipMode = "floating";
+            c.chipOrientation = "horizontal";
+            c.showAlbumCover = true;
+            c.showTitle = true;
+            c.showArtist = true;
+            c.showLyrics = true;
+            c.chipHeight = 0;
+        });
+        var miModeLyrics = new System.Windows.Controls.MenuItem { Header = "Floating — Lyrics", IsCheckable = true };
+        miModeLyrics.Click += (_, _) => ApplyQuickMode(c =>
+        {
+            c.chipMode = "floating";
+            c.chipOrientation = "horizontal";
+            c.showAlbumCover = true;
+            c.showTitle = false;
+            c.showArtist = false;
+            c.showLyrics = true;
+            c.chipHeight = 0;
+        });
+        var miModeMinimal = new System.Windows.Controls.MenuItem { Header = "Floating — Minimal", IsCheckable = true };
+        miModeMinimal.Click += (_, _) => ApplyQuickMode(c =>
+        {
+            c.chipMode = "floating";
+            c.chipOrientation = "horizontal";
+            c.showAlbumCover = false;
+            c.showTitle = false;
+            c.showArtist = false;
+            c.showLyrics = true;
+            c.chipHeight = 0;
+        });
+        var miModeKaraoke = new System.Windows.Controls.MenuItem { Header = "Floating — Karaoke (Vertical)", IsCheckable = true };
+        miModeKaraoke.Click += (_, _) => ApplyQuickMode(c =>
+        {
+            c.chipMode = "floating";
+            c.chipOrientation = "vertical";
+            c.showAlbumCover = true;
+            c.showTitle = true;
+            c.showArtist = false;
+            c.showLyrics = true;
+        });
+        modeMenu.Items.Add(miModeTaskbar);
+        modeMenu.Items.Add(new System.Windows.Controls.Separator());
+        modeMenu.Items.Add(miModeCompact);
+        modeMenu.Items.Add(miModeLyrics);
+        modeMenu.Items.Add(miModeMinimal);
+        modeMenu.Items.Add(miModeKaraoke);
+        menu.Items.Add(modeMenu);
+
         var miArt = ToggleItem(Strings.ShowAlbumArt, () => App.Config.showAlbumCover, v => App.Config.showAlbumCover = v);
+        var miTitle = ToggleItem("Show track title", () => App.Config.showTitle, v => App.Config.showTitle = v);
         var miArtist = ToggleItem(Strings.ShowArtistName, () => App.Config.showArtist, v => App.Config.showArtist = v);
+        var miTransparent = ToggleItem("Transparent chip", () => App.Config.transparentBackground, v => App.Config.transparentBackground = v);
         var miBlend = ToggleItem(Strings.BlendIntoTaskbar, () => App.Config.taskbarBlend, v => App.Config.taskbarBlend = v);
         var miAutoFit = ToggleItem(Strings.AutoFitPlacement, () => App.Config.taskbarAutoFit, v => App.Config.taskbarAutoFit = v);
-        var miTranslateChip = ToggleItem("Translate lyrics on chip",
-            () => App.Config.aiTranslateEnabled && App.Config.aiTranslateChipMode == "translated",
-            v =>
-            {
-                if (v)
-                {
-                    App.Config.aiTranslateEnabled = true;
-                    App.Config.aiTranslateChipMode = "translated";
-                    if (TranslationService.Instance.State is not ("ready" or "translating" or "skipped"))
-                        _ = TranslationService.Instance.TranslateCurrentAsync(force: false);
-                }
-                else
-                {
-                    App.Config.aiTranslateChipMode = "original";
-                }
-            });
+
+        var displayMenu = new System.Windows.Controls.MenuItem { Header = "Display" };
+        displayMenu.Items.Add(miArt);
+        displayMenu.Items.Add(miTitle);
+        displayMenu.Items.Add(miArtist);
+        displayMenu.Items.Add(new System.Windows.Controls.Separator());
+        displayMenu.Items.Add(miTransparent);
+        displayMenu.Items.Add(miBlend);
+        displayMenu.Items.Add(miAutoFit);
+        menu.Items.Add(displayMenu);
+
+        var miAlwaysOnTop = ToggleItem("Always on top", () => App.Config.alwaysOnTop, v => App.Config.alwaysOnTop = v);
+        var miClickThrough = ToggleItem("Click-through", () => App.Config.clickThrough, v => App.Config.clickThrough = v);
         var miAutostart = ToggleItem(Strings.Autostart, () => App.Config.autostart, v => App.Config.autostart = v);
-        menu.Items.Add(miArt);
-        menu.Items.Add(miArtist);
-        menu.Items.Add(miBlend);
-        menu.Items.Add(miAutoFit);
-        menu.Items.Add(miTranslateChip);
-        menu.Items.Add(miAutostart);
+
+        var windowMenu = new System.Windows.Controls.MenuItem { Header = "Window" };
+        windowMenu.Items.Add(miAlwaysOnTop);
+        windowMenu.Items.Add(miClickThrough);
+        windowMenu.Items.Add(miAutostart);
+        windowMenu.Items.Add(new System.Windows.Controls.Separator());
+        windowMenu.Items.Add(MenuItem(Strings.ResetPosition, () => ResetPosition()));
+        menu.Items.Add(windowMenu);
+
+        var chipLyricsMenu = new System.Windows.Controls.MenuItem { Header = "Chip lyrics" };
+        void SetChipLyricsMode(string chipMode)
+        {
+            if (App.Config == null) return;
+            if (chipMode != "original")
+            {
+                App.Config.aiTranslateEnabled = true;
+                if (TranslationService.Instance.State is not ("ready" or "translating" or "skipped"))
+                    _ = TranslationService.Instance.TranslateCurrentAsync(force: false);
+            }
+            App.Config.aiTranslateChipMode = chipMode;
+            App.Config.Save();
+            App.Instance?.ConfigChangedReload();
+        }
+        var miChipOrig = new System.Windows.Controls.MenuItem { Header = "Original only", IsCheckable = true };
+        miChipOrig.Click += (_, _) => SetChipLyricsMode("original");
+        var miChipBoth = new System.Windows.Controls.MenuItem { Header = "Both (Original + Translation)", IsCheckable = true };
+        miChipBoth.Click += (_, _) => SetChipLyricsMode("bilingual");
+        var miChipTrans = new System.Windows.Controls.MenuItem { Header = "Translated only", IsCheckable = true };
+        miChipTrans.Click += (_, _) => SetChipLyricsMode("translated");
+        var miChipFollow = new System.Windows.Controls.MenuItem { Header = "Follow Popup", IsCheckable = true };
+        miChipFollow.Click += (_, _) => SetChipLyricsMode("follow");
+        chipLyricsMenu.Items.Add(miChipOrig);
+        chipLyricsMenu.Items.Add(miChipBoth);
+        chipLyricsMenu.Items.Add(miChipTrans);
+        chipLyricsMenu.Items.Add(new System.Windows.Controls.Separator());
+        chipLyricsMenu.Items.Add(miChipFollow);
+        menu.Items.Add(chipLyricsMenu);
+
         menu.Items.Add(new System.Windows.Controls.Separator());
-        menu.Items.Add(MenuItem(Strings.ResetPosition, () => ResetPosition()));
         menu.Items.Add(MenuItem(Strings.TraySettings, () => App.Instance.ShowSettings()));
         menu.Items.Add(MenuItem(Strings.TrayExit, () => App.Instance.ExitApp()));
         ContextMenu = menu;
@@ -183,14 +278,35 @@ public partial class ChipWindow : Window
             miCopy.IsEnabled = m.Ready && !string.IsNullOrWhiteSpace(m.Track);
 
             bool isTaskbar = App.Config.chipMode == "taskbar";
+            bool isVert = string.Equals(App.Config.chipOrientation, "vertical", StringComparison.OrdinalIgnoreCase);
+            miModeTaskbar.IsChecked = isTaskbar;
+            miModeKaraoke.IsChecked = !isTaskbar && isVert;
+            miModeMinimal.IsChecked = !isTaskbar && !isVert && !App.Config.showAlbumCover && !App.Config.showTitle && !App.Config.showArtist;
+            miModeLyrics.IsChecked = !isTaskbar && !isVert && App.Config.showAlbumCover && !App.Config.showTitle && !App.Config.showArtist;
+            miModeCompact.IsChecked = !isTaskbar && !isVert && (App.Config.showTitle || App.Config.showArtist);
+
             miArt.IsChecked = App.Config.showAlbumCover;
+            miTitle.IsChecked = App.Config.showTitle;
             miArtist.IsChecked = App.Config.showArtist;
+            miTransparent.IsChecked = App.Config.transparentBackground;
+            miTransparent.IsEnabled = !isTaskbar || !App.Config.taskbarBlend;
             miBlend.IsChecked = App.Config.taskbarBlend;
             miBlend.IsEnabled = isTaskbar;
+            miBlend.Visibility = isTaskbar ? Visibility.Visible : Visibility.Collapsed;
             miAutoFit.IsChecked = App.Config.taskbarAutoFit;
             miAutoFit.IsEnabled = isTaskbar;
-            miTranslateChip.IsChecked = App.Config.aiTranslateEnabled && App.Config.aiTranslateChipMode == "translated";
+            miAutoFit.Visibility = isTaskbar ? Visibility.Visible : Visibility.Collapsed;
+
+            miAlwaysOnTop.IsChecked = App.Config.alwaysOnTop;
+            miAlwaysOnTop.IsEnabled = !isTaskbar;
+            miClickThrough.IsChecked = App.Config.clickThrough;
+            miClickThrough.IsEnabled = !isTaskbar;
             miAutostart.IsChecked = App.Config.autostart;
+            string curChipMode = App.Config.aiTranslateEnabled ? (App.Config.aiTranslateChipMode ?? "original") : "original";
+            miChipOrig.IsChecked = curChipMode == "original";
+            miChipBoth.IsChecked = curChipMode == "bilingual";
+            miChipTrans.IsChecked = curChipMode == "translated";
+            miChipFollow.IsChecked = App.Config.aiTranslateEnabled && curChipMode == "follow";
         };
         // persist toggles + refresh visuals when the menu closes
         menu.Closed += (_, _) =>
@@ -202,11 +318,17 @@ public partial class ChipWindow : Window
                 App.Instance.ConfigChangedReload();
             }
         };
-        foreach (System.Windows.Controls.MenuItem mi in menu.Items.OfType<System.Windows.Controls.MenuItem>())
+        void HookCheckableDirty(System.Windows.Controls.ItemCollection items)
         {
-            if (mi.IsCheckable)
-                mi.Click += (_, _) => _menuDirty = true;
+            foreach (System.Windows.Controls.MenuItem mi in items.OfType<System.Windows.Controls.MenuItem>())
+            {
+                if (mi.IsCheckable)
+                    mi.Click += (_, _) => _menuDirty = true;
+                if (mi.HasItems)
+                    HookCheckableDirty(mi.Items);
+            }
         }
+        HookCheckableDirty(menu.Items);
     }
     private bool _menuDirty;
 
@@ -330,9 +452,24 @@ public partial class ChipWindow : Window
     private const uint SWP_NOACTIVATE = 0x10;
     private const uint SWP_NOZORDER = 0x4;
 
+    public static bool ShouldChipBeTopmost(AppConfig c)
+        => c == null || c.chipMode == "taskbar" || c.alwaysOnTop;
+
+    private void ApplyTopmostState(IntPtr hwnd = default)
+    {
+        bool wantTopmost = ShouldChipBeTopmost(App.Config);
+        Topmost = wantTopmost;
+        if (hwnd == IntPtr.Zero) hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            SetWindowPos(hwnd, wantTopmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+
     public void ReassertTopmost()
     {
-        if (App.Config.chipMode != "taskbar" || App.Config.embedTaskbar || !IsVisible) return;
+        if (!ShouldChipBeTopmost(App.Config) || App.Config.chipMode != "taskbar" || App.Config.embedTaskbar || !IsVisible) return;
         var helper = new WindowInteropHelper(this);
         var hwnd = helper.Handle;
         if (hwnd == IntPtr.Zero) return;
@@ -348,6 +485,7 @@ public partial class ChipWindow : Window
 
     // ── window placement ─────────────────────────────────────────────────────
     private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private static readonly IntPtr HWND_NOTOPMOST = new(-2);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
@@ -364,14 +502,28 @@ public partial class ChipWindow : Window
     private const int GWL_EXSTYLE = -20;
     private const int GWL_STYLE = -16;
     private const int WS_EX_TOOLWINDOW = 0x80;
+    private const int WS_EX_TRANSPARENT = 0x20;
     private const int WS_CHILD = 0x40000000;
     private const uint SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1, SWP_FRAMECHANGED = 0x20;
+
+    public static bool ShouldChipBeClickThrough(AppConfig c)
+        => c != null && c.chipMode != "taskbar" && c.clickThrough;
 
     private void ApplyWindowStyle()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
-        int ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
-        SetWindowLongW(hwnd, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW);
+        if (hwnd == IntPtr.Zero) return;
+        int ex = GetWindowLongW(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW;
+        if (ShouldChipBeClickThrough(App.Config))
+        {
+            ex |= WS_EX_TRANSPARENT;
+            view.SetHover(false);
+        }
+        else
+        {
+            ex &= ~WS_EX_TRANSPARENT;
+        }
+        SetWindowLongW(hwnd, GWL_EXSTYLE, ex);
     }
 
     private Rect TaskbarRect()
@@ -447,7 +599,7 @@ public partial class ChipWindow : Window
             _taskbarRect = Rect.Empty;
             DetachFromTaskbar(hwnd);
             EnsureZorderTimer();
-            Topmost = true;
+            ApplyTopmostState(hwnd);
             SizeToContent = SizeToContent.WidthAndHeight;
             Height = double.NaN;
             Width = double.NaN;
@@ -463,7 +615,7 @@ public partial class ChipWindow : Window
             Logger.Log("taskbar mode: Shell_TrayWnd not found, staying floating");
             _taskbarRect = Rect.Empty;
             DetachFromTaskbar(hwnd);
-            Topmost = true;
+            ApplyTopmostState(hwnd);
             SizeToContent = SizeToContent.WidthAndHeight;
             Height = double.NaN;
             Width = double.NaN;
@@ -476,7 +628,7 @@ public partial class ChipWindow : Window
         if (scale <= 0) scale = 1.0;
 
         double barH = _taskbarRect.Height / scale;
-        double targetH = Math.Clamp(barH - 4, 28, 40);
+        double targetH = Math.Max(28, Math.Round(barH));
 
         if (App.Config.embedTaskbar)
         {
@@ -488,8 +640,8 @@ public partial class ChipWindow : Window
             }
             SizeToContent = SizeToContent.Manual;
             Height = targetH;
-            ApplyChipContainerStyle();
             view.SetTaskbarConstraints(true, targetH);
+            ApplyChipContainerStyle(refreshDisplay: false);
             double embedDipW = !double.IsNaN(view.Width) && view.Width > 0 ? view.Width : (ActualWidth > 10 ? ActualWidth : 344);
             Width = embedDipW;
             SetParent(hwnd, shell);
@@ -520,8 +672,8 @@ public partial class ChipWindow : Window
         SizeToContent = SizeToContent.Manual;
         Topmost = true;
         Height = targetH;
-        ApplyChipContainerStyle();
         view.SetTaskbarConstraints(true, targetH);
+        ApplyChipContainerStyle(refreshDisplay: false);
         double chipDipW = !double.IsNaN(view.Width) && view.Width > 0 ? view.Width : (ActualWidth > 10 ? ActualWidth : 344);
         Width = chipDipW;
         Top = _taskbarRect.Top / scale + Math.Max(0, (barH - Height) / 2.0);
@@ -1080,6 +1232,8 @@ public partial class ChipWindow : Window
         {
             if (_closed) return;
             ApplyChipContainerStyle(refreshDisplay: false);
+            ApplyWindowStyle();
+            ApplyTopmostState();
             view.ApplyConfig();
             SyncTaskbarWidth();
             var tuple = (App.Config.chipMode, App.Config.taskbarAlign, App.Config.taskbarAutoFit, App.Config.embedTaskbar, App.Config.taskbarBlend);
@@ -1092,6 +1246,185 @@ public partial class ChipWindow : Window
         });
 
     // ── mouse semantics (CompactChip onClicked/onWheel port) ─────────────────
+    private const double ResizeEdgeDip = 7.0;
+    private bool _isResizing;
+    private int _resizeDx; // -1 = left, 1 = right
+    private int _resizeDy; // -1 = top, 1 = bottom
+    private double _resizeStartScreenDipX;
+    private double _resizeStartScreenDipY;
+    private double _resizeStartLeft;
+    private double _resizeStartTop;
+    private double _resizeStartWidth;
+    private double _resizeStartHeight;
+    private double _resizeStartPanelW;
+    private double _resizeStartLyricsW;
+    private bool _resizeHasTrackInfo;
+    private bool _resizeShowLyrics;
+
+    private bool CanHoverResize() =>
+        App.Config != null && App.Config.chipMode != "taskbar" && ActualWidth > 20 && ActualHeight > 20;
+
+    private (int dx, int dy) HitTestResizeEdges(Point localPt)
+    {
+        if (!CanHoverResize()) return (0, 0);
+        int dx = localPt.X <= ResizeEdgeDip ? -1 : (localPt.X >= ActualWidth - ResizeEdgeDip ? 1 : 0);
+        int dy = localPt.Y <= ResizeEdgeDip ? -1 : (localPt.Y >= ActualHeight - ResizeEdgeDip ? 1 : 0);
+        return (dx, dy);
+    }
+
+    private static Cursor CursorForEdges(int dx, int dy) => (dx, dy) switch
+    {
+        (-1, -1) or (1, 1) => Cursors.SizeNWSE,
+        (1, -1) or (-1, 1) => Cursors.SizeNESW,
+        (not 0, 0) => Cursors.SizeWE,
+        (0, not 0) => Cursors.SizeNS,
+        _ => Cursors.Arrow,
+    };
+
+    private (double sx, double sy) GetDpiScale()
+    {
+        var src = PresentationSource.FromVisual(this);
+        double sx = src?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        double sy = src?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+        return (sx > 0 ? sx : 1.0, sy > 0 ? sy : 1.0);
+    }
+
+    protected override void OnPreviewMouseMove(MouseEventArgs e)
+    {
+        if (_isResizing && App.Config != null)
+        {
+            var (sx, sy) = GetDpiScale();
+            var screenPt = PointToScreen(e.GetPosition(this));
+            double curScreenDipX = screenPt.X / sx;
+            double curScreenDipY = screenPt.Y / sy;
+
+            bool changed = false;
+            if (_resizeDx != 0)
+            {
+                double deltaW = _resizeDx == 1
+                    ? (curScreenDipX - _resizeStartScreenDipX)
+                    : (_resizeStartScreenDipX - curScreenDipX);
+                var (newPanel, newLyrics) = ChipView.ComputeResizedCaps(
+                    App.Config, _resizeHasTrackInfo, _resizeShowLyrics,
+                    _resizeStartPanelW, _resizeStartLyricsW, deltaW);
+                if (App.Config.floatingPanelWidth != newPanel || App.Config.floatingLyricsWidth != newLyrics)
+                {
+                    App.Config.floatingPanelWidth = newPanel;
+                    App.Config.floatingLyricsWidth = newLyrics;
+                    changed = true;
+                }
+            }
+
+            if (_resizeDy != 0)
+            {
+                double deltaH = _resizeDy == 1
+                    ? (curScreenDipY - _resizeStartScreenDipY)
+                    : (_resizeStartScreenDipY - curScreenDipY);
+                int newH = ChipView.ComputeResizedHeight(App.Config, _resizeStartHeight, deltaH);
+                if (App.Config.chipHeight != newH)
+                {
+                    App.Config.chipHeight = newH;
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                view.ApplyConfig();
+                view.UpdateLayout();
+                if (_resizeDx == -1)
+                {
+                    double newW = ChipView.ComputeLayoutGeometry(
+                        App.Config, false, 48, _resizeHasTrackInfo, _resizeShowLyrics).Width;
+                    Left = _resizeStartLeft + (_resizeStartWidth - newW);
+                }
+                if (_resizeDy == -1)
+                {
+                    double newH = !double.IsNaN(view.Height) && view.Height > 0 ? view.Height : view.ActualHeight;
+                    if (newH > 0)
+                        Top = _resizeStartTop + (_resizeStartHeight - newH);
+                }
+            }
+
+            e.Handled = true;
+            return;
+        }
+
+        var (hx, hy) = HitTestResizeEdges(e.GetPosition(this));
+        Cursor = CursorForEdges(hx, hy);
+        base.OnPreviewMouseMove(e);
+    }
+
+    protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        if (!_isResizing && App.Config != null)
+        {
+            var localPt = e.GetPosition(this);
+            var (dx, dy) = HitTestResizeEdges(localPt);
+            if (dx != 0 || dy != 0)
+            {
+                var (sx, sy) = GetDpiScale();
+                var screenPt = PointToScreen(localPt);
+                _isResizing = true;
+                _resizeDx = dx;
+                _resizeDy = dy;
+                _resizeStartScreenDipX = screenPt.X / sx;
+                _resizeStartScreenDipY = screenPt.Y / sy;
+                _resizeStartLeft = Left;
+                _resizeStartTop = Top;
+                _resizeStartWidth = ActualWidth;
+                _resizeStartHeight = ActualHeight;
+                _resizeStartPanelW = App.Config.floatingPanelWidth ?? App.Config.maxPanelWidth;
+                _resizeStartLyricsW = App.Config.floatingLyricsWidth ?? App.Config.maxLyricsWidth;
+                (_resizeHasTrackInfo, _resizeShowLyrics) = view.GetVisibleSectionFlags();
+                CaptureMouse();
+                Cursor = CursorForEdges(dx, dy);
+                e.Handled = true;
+                return;
+            }
+        }
+        base.OnPreviewMouseLeftButtonDown(e);
+    }
+
+    protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        if (_isResizing)
+        {
+            FinishHoverResize();
+            e.Handled = true;
+            return;
+        }
+        base.OnPreviewMouseLeftButtonUp(e);
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        if (_isResizing)
+            FinishHoverResize();
+        base.OnLostMouseCapture(e);
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        if (!_isResizing)
+            Cursor = Cursors.Arrow;
+        base.OnMouseLeave(e);
+    }
+
+    private void FinishHoverResize()
+    {
+        _isResizing = false;
+        _resizeDx = 0;
+        _resizeDy = 0;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        var (hx, hy) = HitTestResizeEdges(Mouse.GetPosition(this));
+        Cursor = CursorForEdges(hx, hy);
+        EdgeSnap();
+        SavePosition();
+        App.Config?.Save();
+        App.Instance?.NotifyConfigChanged();
+    }
+
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         if (e.Handled) { base.OnMouseLeftButtonDown(e); return; }
@@ -1168,9 +1501,69 @@ public partial class ChipWindow : Window
         base.OnPreviewMouseDown(e);
     }
 
-    // wheel = volume, 120-notch accumulation identical to CompactChip.onWheel
+    // wheel = volume (or Ctrl+wheel = chip lyric font size)
+    private System.Windows.Threading.DispatcherTimer _wheelFontSaveDebounce;
+
+    private void AdjustChipLyricFontSize(int newSize)
+    {
+        if (App.Config == null) return;
+        int clamped = Math.Clamp(newSize, 8, 72);
+        if (App.Config.lyricsFontSize == clamped) return;
+        App.Config.lyricsFontSize = clamped;
+        view.ApplyConfig();
+        _wheelFontSaveDebounce ??= CreateFontSaveDebounce();
+        _wheelFontSaveDebounce.Stop();
+        _wheelFontSaveDebounce.Start();
+    }
+
+    private System.Windows.Threading.DispatcherTimer CreateFontSaveDebounce()
+    {
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        t.Tick += (_, _) =>
+        {
+            t.Stop();
+            App.Config?.Save();
+            App.Instance?.NotifyConfigChanged();
+        };
+        return t;
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && App.Config != null)
+        {
+            if (e.Key is Key.OemPlus or Key.Add)
+            {
+                AdjustChipLyricFontSize(App.Config.lyricsFontSize + 1);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key is Key.OemMinus or Key.Subtract)
+            {
+                AdjustChipLyricFontSize(App.Config.lyricsFontSize - 1);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key is Key.D0 or Key.NumPad0)
+            {
+                AdjustChipLyricFontSize(12);
+                e.Handled = true;
+                return;
+            }
+        }
+        base.OnPreviewKeyDown(e);
+    }
+
     protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
     {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && App.Config != null)
+        {
+            int stepDir = e.Delta > 0 ? 1 : -1;
+            AdjustChipLyricFontSize(App.Config.lyricsFontSize + stepDir);
+            e.Handled = true;
+            return;
+        }
+
         double delta = e.Delta;
         _wheelAccum += delta;
         double step = Math.Max(0.5, App.Config.volumeStep) / 100.0;

@@ -91,7 +91,7 @@
 
                     <!-- Footer: Version -->
                     <TextBlock x:Name="versionText" Grid.Row="8" FontSize="12" Foreground="#FF9AA0B4"
-                               Margin="12,0,0,0" Text="v1.0.0"/>
+                               Margin="12,0,0,0" Text="v1.1.0"/>
                 </Grid>
             </Border>
 
@@ -937,6 +937,8 @@
                                             <StackPanel Orientation="Horizontal">
                                                 <RadioButton x:Name="aiChipOriginal" Style="{StaticResource SegmentButton}"
                                                              GroupName="aiChip" Content="Original" Checked="Changed"/>
+                                                <RadioButton x:Name="aiChipBoth" Style="{StaticResource SegmentButton}"
+                                                             GroupName="aiChip" Content="Both" Checked="Changed"/>
                                                 <RadioButton x:Name="aiChipFollow" Style="{StaticResource SegmentButton}"
                                                              GroupName="aiChip" Content="Follow Popup" Checked="Changed"/>
                                                 <RadioButton x:Name="aiChipTranslated" Style="{StaticResource SegmentButton}"
@@ -1246,6 +1248,38 @@
                                         <ToggleButton x:Name="hideFullscreen" Grid.Column="1" Style="{StaticResource Switch}"
                                                       VerticalAlignment="Center" Checked="Changed" Unchecked="Changed"/>
                                     </Grid>
+
+                                    <Border Height="1" Background="#0FFFFFFF"/>
+
+                                    <Grid x:Name="rowAlwaysOnTop" Style="{StaticResource SettingsRow}" Margin="16,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Style="{StaticResource RowTitle}" Text="Always on top"/>
+                                            <TextBlock Style="{StaticResource RowDesc}" Text="Keep floating chip above other windows"/>
+                                        </StackPanel>
+                                        <ToggleButton x:Name="alwaysOnTop" Grid.Column="1" Style="{StaticResource Switch}"
+                                                      AutomationProperties.Name="Always on top"
+                                                      VerticalAlignment="Center" Checked="Changed" Unchecked="Changed"/>
+                                    </Grid>
+
+                                    <Border Height="1" Background="#0FFFFFFF"/>
+
+                                    <Grid x:Name="rowClickThrough" Style="{StaticResource SettingsRow}" Margin="16,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Style="{StaticResource RowTitle}" Text="Click-through"/>
+                                            <TextBlock Style="{StaticResource RowDesc}" Text="Pass mouse clicks through the floating chip (toggle off from tray)"/>
+                                        </StackPanel>
+                                        <ToggleButton x:Name="clickThrough" Grid.Column="1" Style="{StaticResource Switch}"
+                                                      AutomationProperties.Name="Click-through"
+                                                      VerticalAlignment="Center" Checked="Changed" Unchecked="Changed"/>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -1322,7 +1356,7 @@
                                                    RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
                                             <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
                                                 <TextBlock Text="Stanza" FontSize="17" FontWeight="SemiBold" Foreground="#FFE9EAF0"/>
-                                                <TextBlock x:Name="aboutVersionText" Text="Version 1.0.0" FontSize="12" Foreground="#FF9AA0B4" Margin="0,2,0,0"/>
+                                                <TextBlock x:Name="aboutVersionText" Text="Version 1.1.0" FontSize="12" Foreground="#FF9AA0B4" Margin="0,2,0,0"/>
                                             </StackPanel>
                                         </StackPanel>
                                         <TextBlock Style="{StaticResource HintText}" Margin="0,0,0,12"

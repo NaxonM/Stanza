@@ -56,7 +56,11 @@ public class ChipView : Grid
     private readonly StackPanel _lyricsCol = new();
     private readonly TextBlock _lyricPrevBlock = new();
     private readonly LineRow _lyricCurrentRow = new();
+    private readonly LineRow _lyricTranslatedRow = new();
     private readonly TextBlock _lyricNextBlock = new();
+    private const int MaxExtraContextLines = 6;
+    private readonly List<TextBlock> _extraPrevBlocks = new();
+    private readonly List<TextBlock> _extraNextBlocks = new();
 
     // Hover transport controls overlay
     private readonly Border _transportOverlay = new();
@@ -301,6 +305,7 @@ public class ChipView : Grid
     {
         Width = 344;
         Height = 48;
+        Background = Brushes.Transparent;
         ClipToBounds = true;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         VerticalAlignment = VerticalAlignment.Stretch;
@@ -382,6 +387,13 @@ public class ChipView : Grid
         _lyricsCol.ClipToBounds = true;
         Grid.SetColumn(_lyricsCol, 2);
 
+        for (int i = 0; i < MaxExtraContextLines; i++)
+        {
+            var tb = CreateContextLyricBlock();
+            _extraPrevBlocks.Add(tb);
+            _lyricsCol.Children.Add(tb);
+        }
+
         _lyricPrevBlock.FontSize = 10;
         _lyricPrevBlock.Foreground = _lyricsDimBrush;
         _lyricPrevBlock.Opacity = 0.45;
@@ -398,6 +410,14 @@ public class ChipView : Grid
         _lyricCurrentRow.Text.Foreground = Brushes.White;
         _lyricsCol.Children.Add(_lyricCurrentRow);
 
+        _lyricTranslatedRow.SlotHeight = 15;
+        _lyricTranslatedRow.Text.FontSize = 10.5;
+        _lyricTranslatedRow.Text.FontWeight = FontWeights.SemiBold;
+        _lyricTranslatedRow.Text.Foreground = _lyricsDimBrush;
+        _lyricTranslatedRow.Margin = new Thickness(0, 1, 0, 0);
+        _lyricTranslatedRow.Visibility = Visibility.Collapsed;
+        _lyricsCol.Children.Add(_lyricTranslatedRow);
+
         _lyricNextBlock.FontSize = 10;
         _lyricNextBlock.Foreground = _lyricsDimBrush;
         _lyricNextBlock.Opacity = 0.45;
@@ -407,6 +427,13 @@ public class ChipView : Grid
         _lyricNextBlock.Margin = new Thickness(0);
         _lyricNextBlock.Visibility = Visibility.Collapsed;
         _lyricsCol.Children.Add(_lyricNextBlock);
+
+        for (int i = 0; i < MaxExtraContextLines; i++)
+        {
+            var tb = CreateContextLyricBlock();
+            _extraNextBlocks.Add(tb);
+            _lyricsCol.Children.Add(tb);
+        }
 
         _contentGrid.Children.Add(_lyricsCol);
 
@@ -479,7 +506,7 @@ public class ChipView : Grid
 
         // Hover events for standalone/preview mode
         MouseEnter += (_, _) => SetHover(true);
-        MouseLeave += (_, _) => SetHover(false);
+        MouseLeave += (_, _) => { if (!IsMouseOver) SetHover(false); };
 
         // Re-measure dynamic marquee scroll on layout resize
         _trackInfoCol.SizeChanged += (_, _) =>
@@ -628,7 +655,27 @@ public class ChipView : Grid
         }
 
         if (refreshDisplay)
-            UpdateDisplay();
+        {
+            if (App.Config != null)
+                ApplyConfig();
+            else
+                UpdateDisplay();
+        }
+    }
+
+    private TextBlock CreateContextLyricBlock()
+    {
+        return new TextBlock
+        {
+            FontSize = 10,
+            Foreground = _lyricsDimBrush,
+            Opacity = 0.35,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 1, 0, 1),
+            Visibility = Visibility.Collapsed,
+        };
     }
 
     private void BuildVolumeHud()
@@ -817,6 +864,7 @@ public class ChipView : Grid
         _titleRow.PauseScroll(hovering);
         _artistRow.PauseScroll(hovering);
         _lyricCurrentRow.PauseScroll(hovering);
+        _lyricTranslatedRow.PauseScroll(hovering);
         UpdateTransportOverlay(hovering);
     }
 
@@ -933,15 +981,20 @@ public class ChipView : Grid
 
         if (_isTaskbarMode)
         {
+            MinHeight = 0;
+            Height = _targetHeight;
+            bool bilingualChip = ShouldShowBilingualOnChip(c, TranslationService.Instance.State);
             double availTextH = Math.Max(24, _targetHeight - 4);
             double maxTitle = Math.Max(8.5, Math.Floor(((availTextH * (c.showArtist ? 0.54 : 0.90)) / 1.33) * 2.0) / 2.0);
             double maxArtist = Math.Max(8.0, Math.Floor(((availTextH * 0.44) / 1.33) * 2.0) / 2.0);
-            double maxLyric = Math.Max(9.0, Math.Floor((availTextH / 1.33) * 2.0) / 2.0);
+            double maxLyric = bilingualChip
+                ? Math.Max(8.5, Math.Floor(((availTextH * 0.52) / 1.33) * 2.0) / 2.0)
+                : Math.Max(9.0, Math.Floor((availTextH / 1.33) * 2.0) / 2.0);
             if (_targetHeight < 34)
             {
                 titleSize = Math.Min(titleSize, Math.Min(12, maxTitle));
                 artistSize = Math.Min(artistSize, Math.Min(10.5, maxArtist));
-                lyricsSize = Math.Min(lyricsSize, Math.Min(13, maxLyric));
+                lyricsSize = Math.Min(lyricsSize, Math.Min(bilingualChip ? 10.0 : 13, maxLyric));
             }
             else
             {
@@ -951,27 +1004,36 @@ public class ChipView : Grid
             }
             _titleRow.SlotHeight = Math.Max(13, Math.Min(availTextH, Math.Ceiling(titleSize * 1.35)));
             _artistRow.SlotHeight = Math.Max(11, Math.Min(availTextH, Math.Ceiling(artistSize * 1.35)));
-            _lyricCurrentRow.SlotHeight = Math.Max(15, Math.Min(availTextH, Math.Ceiling(lyricsSize * 1.35)));
+            _lyricCurrentRow.SlotHeight = Math.Max(14, Math.Min(availTextH, Math.Ceiling(lyricsSize * 1.35)));
         }
         else
         {
+            bool isVert = string.Equals(c.chipOrientation, "vertical", StringComparison.OrdinalIgnoreCase);
             _titleRow.SlotHeight = Math.Max(22, Math.Ceiling(titleSize * 1.35));
             _artistRow.SlotHeight = Math.Max(18, Math.Ceiling(artistSize * 1.35));
             _lyricCurrentRow.SlotHeight = Math.Max(18, Math.Ceiling(lyricsSize * 1.35));
             double infoH = _titleRow.SlotHeight + (c.showArtist ? _artistRow.SlotHeight + Math.Clamp(c.titleArtistSpacing, 0, 20) : 0);
             double contentH = Math.Max(c.showAlbumCover ? _art.Height : 0, Math.Max(infoH, _lyricCurrentRow.SlotHeight));
-            Height = Math.Max(48, contentH + 8);
+            double minH = Math.Max(48, contentH + 8);
+            MinHeight = minH;
+            Height = c.chipHeight > 0
+                ? Math.Max(minH, Math.Clamp(c.chipHeight, isVert ? 72 : 48, 480))
+                : (isVert ? double.NaN : minH);
         }
 
         _titleRow.Text.FontFamily = _lineFontFamily;
         _artistRow.Text.FontFamily = _artistFontFamily;
         _lyricCurrentRow.Text.FontFamily = _lyricsFontFamily;
+        _lyricTranslatedRow.Text.FontFamily = _lyricsFontFamily;
         _lyricPrevBlock.FontFamily = _lyricsFontFamily;
         _lyricNextBlock.FontFamily = _lyricsFontFamily;
 
         _titleRow.Text.FontSize = titleSize;
         _artistRow.Text.FontSize = artistSize;
         _lyricCurrentRow.Text.FontSize = lyricsSize;
+        double transChipSize = Math.Max(9.0, lyricsSize - 1.5);
+        _lyricTranslatedRow.Text.FontSize = transChipSize;
+        _lyricTranslatedRow.SlotHeight = Math.Max(13, Math.Ceiling(transChipSize * 1.35));
 
         double contextSize = Math.Max(8.5, lyricsSize - 2);
         bool isVertical = !_isTaskbarMode && string.Equals(c.chipOrientation, "vertical", StringComparison.OrdinalIgnoreCase);
@@ -983,6 +1045,16 @@ public class ChipView : Grid
         }
         _lyricPrevBlock.FontSize = contextSize;
         _lyricNextBlock.FontSize = contextSize;
+        foreach (var tb in _extraPrevBlocks)
+        {
+            tb.FontFamily = _lyricsFontFamily;
+            tb.FontSize = contextSize;
+        }
+        foreach (var tb in _extraNextBlocks)
+        {
+            tb.FontFamily = _lyricsFontFamily;
+            tb.FontSize = contextSize;
+        }
 
         _titleBrush = c.useCustomTitleColor ? ParseBrush(c.titleTextColor, Brushes.White) : Brushes.White;
         _artistBrush = c.useCustomArtistColor ? ParseBrush(c.artistTextColor, new SolidColorBrush((Color)ColorConverter.ConvertFromString("#cdb8bb"))) : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#cdb8bb"));
@@ -993,11 +1065,14 @@ public class ChipView : Grid
         _artistRow.Margin = new Thickness(0, _isTaskbarMode ? Math.Min(1, c.titleArtistSpacing) : Math.Clamp(c.titleArtistSpacing, 0, 20), 0, 0);
         _lyricPrevBlock.Foreground = _lyricsDimBrush;
         _lyricNextBlock.Foreground = _lyricsDimBrush;
+        foreach (var tb in _extraPrevBlocks) tb.Foreground = _lyricsDimBrush;
+        foreach (var tb in _extraNextBlocks) tb.Foreground = _lyricsDimBrush;
 
         var curLyricBrush = (c.highlightCurrentLine && !c.useCustomLyricsColor)
             ? new SolidColorBrush(EnsureReadableOnDark(_accent))
             : (c.useCustomLyricsColor ? ParseBrush(c.lyricsTextColor, Brushes.White) : Brushes.White);
         _lyricCurrentRow.Text.Foreground = curLyricBrush;
+        _lyricTranslatedRow.Text.Foreground = curLyricBrush;
 
         int artSize = c.albumCoverSize > 0 ? c.albumCoverSize : 40;
         if (_isTaskbarMode)
@@ -1109,7 +1184,9 @@ public class ChipView : Grid
         UpdateProgressBars();
         if (App.Config?.highlightCurrentLine == true && !App.Config.useCustomLyricsColor)
         {
-            _lyricCurrentRow.Text.Foreground = new SolidColorBrush(EnsureReadableOnDark(accent));
+            var readable = new SolidColorBrush(EnsureReadableOnDark(accent));
+            _lyricCurrentRow.Text.Foreground = readable;
+            _lyricTranslatedRow.Text.Foreground = readable;
         }
     }
 
@@ -1139,10 +1216,22 @@ public class ChipView : Grid
     {
         if (c == null || !c.aiTranslateEnabled || translationState != "ready")
             return false;
-        if (string.Equals(c.aiTranslateChipMode, "translated", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(c.aiTranslateChipMode, "translated", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c.aiTranslateChipMode, "bilingual", StringComparison.OrdinalIgnoreCase))
             return true;
         if (string.Equals(c.aiTranslateChipMode, "follow", StringComparison.OrdinalIgnoreCase))
             return !string.Equals(c.aiTranslateDisplayMode, "original", StringComparison.OrdinalIgnoreCase);
+        return false;
+    }
+
+    public static bool ShouldShowBilingualOnChip(AppConfig c, string translationState)
+    {
+        if (c == null || !c.aiTranslateEnabled || translationState != "ready")
+            return false;
+        if (string.Equals(c.aiTranslateChipMode, "bilingual", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (string.Equals(c.aiTranslateChipMode, "follow", StringComparison.OrdinalIgnoreCase))
+            return string.Equals(c.aiTranslateDisplayMode, "bilingual", StringComparison.OrdinalIgnoreCase);
         return false;
     }
 
@@ -1159,6 +1248,55 @@ public class ChipView : Grid
         return (hasTrackInfo || !showLyricsPanel, showLyricsPanel);
     }
 
+    public (bool hasTrackInfo, bool showLyricsPanel) GetVisibleSectionFlags()
+        => (_trackInfoCol.Visibility == Visibility.Visible, _lyricsCol.Visibility == Visibility.Visible);
+
+    public static (int maxPanelWidth, int maxLyricsWidth) ComputeResizedCaps(
+        AppConfig c,
+        bool hasTrackInfo,
+        bool showLyricsPanel,
+        double startPanelW,
+        double startLyricsW,
+        double deltaWidthDip)
+    {
+        c ??= new AppConfig();
+        bool isVertical = string.Equals(c.chipOrientation, "vertical", StringComparison.OrdinalIgnoreCase);
+
+        if (isVertical)
+        {
+            int cap = (int)Math.Clamp(Math.Round(Math.Max(startPanelW, startLyricsW) + deltaWidthDip), 192, 592);
+            return (Math.Clamp(cap, 80, 600), Math.Clamp(cap, 60, 600));
+        }
+
+        if (hasTrackInfo && showLyricsPanel)
+        {
+            int newPanel = (int)Math.Clamp(Math.Round(startPanelW + deltaWidthDip * 0.5 / 0.69), 80, 600);
+            int newLyrics = (int)Math.Clamp(Math.Round(startLyricsW + deltaWidthDip * 0.5 / 0.714), 60, 600);
+            return (newPanel, newLyrics);
+        }
+
+        if (showLyricsPanel)
+        {
+            int newLyrics = (int)Math.Clamp(Math.Round(startLyricsW + deltaWidthDip), 60, 600);
+            return (Math.Clamp((int)Math.Round(startPanelW), 80, 600), newLyrics);
+        }
+
+        if (hasTrackInfo)
+        {
+            int newPanel = (int)Math.Clamp(Math.Round(startPanelW + deltaWidthDip), 80, 600);
+            return (newPanel, Math.Clamp((int)Math.Round(startLyricsW), 60, 600));
+        }
+
+        return (Math.Clamp((int)Math.Round(startPanelW), 80, 600), Math.Clamp((int)Math.Round(startLyricsW), 60, 600));
+    }
+
+    public static int ComputeResizedHeight(AppConfig c, double startHeightDip, double deltaHeightDip)
+    {
+        bool isVertical = c != null && string.Equals(c.chipOrientation, "vertical", StringComparison.OrdinalIgnoreCase);
+        int minH = isVertical ? 72 : 48;
+        return (int)Math.Clamp(Math.Round(startHeightDip + deltaHeightDip), minH, 480);
+    }
+
     public static ChipLayout ComputeLayoutGeometry(AppConfig c, bool isTaskbarMode, double targetHeight, bool hasTrackInfo, bool showLyricsPanel)
     {
         c ??= new AppConfig();
@@ -1166,18 +1304,27 @@ public class ChipView : Grid
         bool showArt = c.showAlbumCover;
         bool isVertical = !isTaskbarMode && string.Equals(c.chipOrientation, "vertical", StringComparison.OrdinalIgnoreCase);
 
-        double infoCap = Math.Clamp(c.maxPanelWidth, 80, 600);
-        double lyricsCap = Math.Clamp(c.maxLyricsWidth, 60, 600);
+        double infoCap = Math.Clamp(!isTaskbarMode && c.floatingPanelWidth.HasValue ? c.floatingPanelWidth.Value : c.maxPanelWidth, 80, 600);
+        double lyricsCap = Math.Clamp(!isTaskbarMode && c.floatingLyricsWidth.HasValue ? c.floatingLyricsWidth.Value : c.maxLyricsWidth, 60, 600);
 
         if (isVertical)
         {
-            double vArt = showArt ? Math.Clamp(baseArt, 20, 48) : 0;
+            double vH = c.chipHeight > 0 ? Math.Clamp(c.chipHeight, 72, 480) : double.NaN;
+            double vArt = showArt
+                ? (c.albumCoverSize > 0
+                    ? Math.Clamp(baseArt, 20, 96)
+                    : (!double.IsNaN(vH) ? Math.Clamp(Math.Round(vH * 0.24), 40, 84) : 40))
+                : 0;
             double vW = Math.Clamp(Math.Max(infoCap, lyricsCap) + 48, 240, 640);
-            return new ChipLayout(true, vW, double.NaN, 1.0, 1.0, vArt);
+            return new ChipLayout(true, vW, vH, 1.0, 1.0, vArt);
         }
 
-        double h = isTaskbarMode ? targetHeight : 48;
-        double art = showArt ? (isTaskbarMode ? Math.Min(baseArt, Math.Max(18, targetHeight - 4)) : baseArt) : 0;
+        double h = isTaskbarMode ? targetHeight : (c.chipHeight > 0 ? Math.Clamp(c.chipHeight, 48, 480) : 48);
+        double art = showArt
+            ? (isTaskbarMode
+                ? Math.Min(baseArt, Math.Max(18, targetHeight - 4))
+                : (c.albumCoverSize > 0 ? Math.Min(baseArt, Math.Max(20, h - 8)) : Math.Clamp(h - 8, 40, 96)))
+            : 0;
         double artReserve = showArt ? (art + 10) : 0;
 
         if (hasTrackInfo && showLyricsPanel)
@@ -1237,6 +1384,7 @@ public class ChipView : Grid
         // Lyrics strings
         string prevLyric = "";
         string curLyric = "";
+        string curTrans = "";
         string nextLyric = "";
         double lineDuration = -1;
 
@@ -1248,8 +1396,11 @@ public class ChipView : Grid
         }
         else if (hasLyrics)
         {
-            bool useTranslatedChip = ShouldShowTranslatedOnChip(c, TranslationService.Instance.State)
-                && TranslationService.Instance.MatchesCurrentLyrics();
+            bool translationMatches = TranslationService.Instance.MatchesCurrentLyrics();
+            bool useBilingualChip = ShouldShowBilingualOnChip(c, TranslationService.Instance.State) && translationMatches;
+            bool useTranslatedChip = !useBilingualChip
+                && ShouldShowTranslatedOnChip(c, TranslationService.Instance.State)
+                && translationMatches;
 
             string PickLine(int idx)
             {
@@ -1260,6 +1411,12 @@ public class ChipView : Grid
             }
 
             curLyric = PickLine(_renderedIndex);
+            if (useBilingualChip)
+            {
+                string tr = TranslationService.Instance.GetTranslatedLine(_renderedIndex);
+                if (!string.IsNullOrWhiteSpace(tr) && !string.Equals(tr.Trim(), curLyric.Trim(), StringComparison.OrdinalIgnoreCase))
+                    curTrans = tr;
+            }
             if (_renderedIndex > 0)
                 prevLyric = PickLine(_renderedIndex - 1);
             if (_renderedIndex + 1 < _lyrics.Count)
@@ -1302,8 +1459,20 @@ public class ChipView : Grid
         if (layout.IsVertical)
         {
             _mainGrid.Height = double.NaN;
+            _mainGrid.VerticalAlignment = !double.IsNaN(layout.Height)
+                ? VerticalAlignment.Stretch
+                : VerticalAlignment.Top;
             _mainGrid.Margin = new Thickness(8, 8, 8, 8);
             _art.VerticalAlignment = VerticalAlignment.Top;
+            _textHudGrid.VerticalAlignment = VerticalAlignment.Stretch;
+            _contentGrid.VerticalAlignment = VerticalAlignment.Stretch;
+            _contentGrid.RowDefinitions[1].Height = !double.IsNaN(layout.Height)
+                ? new GridLength(1, GridUnitType.Star)
+                : GridLength.Auto;
+            _trackInfoCol.VerticalAlignment = VerticalAlignment.Top;
+            _lyricsCol.VerticalAlignment = !double.IsNaN(layout.Height)
+                ? VerticalAlignment.Center
+                : VerticalAlignment.Top;
             _transportOverlay.Height = 40;
             _transportOverlay.VerticalAlignment = VerticalAlignment.Top;
 
@@ -1327,8 +1496,14 @@ public class ChipView : Grid
         else
         {
             _mainGrid.Height = _isTaskbarMode ? _targetHeight : double.NaN;
+            _mainGrid.VerticalAlignment = VerticalAlignment.Center;
             _mainGrid.Margin = _isTaskbarMode ? new Thickness(4, 1, 4, 2) : new Thickness(6, 2, 6, 2);
             _art.VerticalAlignment = VerticalAlignment.Center;
+            _textHudGrid.VerticalAlignment = VerticalAlignment.Center;
+            _contentGrid.VerticalAlignment = VerticalAlignment.Center;
+            _contentGrid.RowDefinitions[1].Height = GridLength.Auto;
+            _trackInfoCol.VerticalAlignment = VerticalAlignment.Center;
+            _lyricsCol.VerticalAlignment = VerticalAlignment.Center;
             if (!_isTaskbarMode)
             {
                 _transportOverlay.Height = double.NaN;
@@ -1384,7 +1559,7 @@ public class ChipView : Grid
 
         UpdateTitle(trackText);
         UpdateArtist(artistText);
-        UpdateLyrics(prevLyric, curLyric, nextLyric, lineDuration);
+        UpdateLyrics(prevLyric, curLyric, nextLyric, lineDuration, curTrans);
     }
 
     private static string FormatArtistAlbum(MediaService m)
@@ -1432,6 +1607,24 @@ public class ChipView : Grid
         UpdateRowMarquee(_artistRow, containerW, _artistFontFamily, -1);
     }
 
+    public static int ComputeExtraContextPairs(
+        double chipHeight,
+        double headerHeight,
+        double curSlotHeight,
+        double contextFontSize,
+        bool isVertical,
+        bool isTaskbarMode)
+    {
+        if (isTaskbarMode || double.IsNaN(chipHeight) || chipHeight <= 0)
+            return 0;
+        double availH = isVertical ? Math.Max(0, chipHeight - headerHeight - 24) : Math.Max(0, chipHeight - 8);
+        double curH = curSlotHeight > 0 ? curSlotHeight : 18.0;
+        double ctxLineH = Math.Max(8.5, contextFontSize) * 1.35 + 2.0;
+        double remaining = availH - curH - 2 * ctxLineH;
+        if (remaining <= 0) return 0;
+        return Math.Clamp((int)Math.Floor(remaining / (2.0 * ctxLineH)), 0, MaxExtraContextLines);
+    }
+
     public static (bool showPrev, bool showNext) ComputeContextLineVisibility(
         int contextLines,
         bool isTaskbarMode,
@@ -1463,12 +1656,22 @@ public class ChipView : Grid
         return (false, false);
     }
 
-    private void UpdateLyrics(string prev, string cur, string next, double duration)
+    private void UpdateLyrics(string prev, string cur, string next, double duration, string curTrans = "")
     {
-        int contextLines = App.Config?.compactLyricsContextLines ?? 1;
-        bool isVertical = !_isTaskbarMode && string.Equals(App.Config?.chipOrientation, "vertical", StringComparison.OrdinalIgnoreCase);
+        var cfg = App.Config;
+        int contextLines = cfg?.compactLyricsContextLines ?? 1;
+        bool isVertical = !_isTaskbarMode && string.Equals(cfg?.chipOrientation, "vertical", StringComparison.OrdinalIgnoreCase);
+        double effectiveH = !double.IsNaN(Height) && Height > 0
+            ? Height
+            : (ActualHeight > 0 ? ActualHeight : (cfg?.chipHeight ?? 0));
+        bool hasManualHeight = !_isTaskbarMode && (cfg?.chipHeight ?? 0) > 0 && effectiveH > 0;
+        bool showTranslatedRow = !string.IsNullOrWhiteSpace(curTrans);
+        bool hideContextForBilingual = showTranslatedRow && (_isTaskbarMode || !hasManualHeight || effectiveH < 120);
+
+        // When the user explicitly expanded the floating chip height, always allow context lines
+        int effectiveContext = hideContextForBilingual ? 0 : (hasManualHeight ? Math.Max(1, contextLines) : contextLines);
         var (showPrev, showNext) = ComputeContextLineVisibility(
-            contextLines,
+            effectiveContext,
             _isTaskbarMode,
             isVertical,
             _targetHeight,
@@ -1485,6 +1688,87 @@ public class ChipView : Grid
         _lyricNextBlock.FlowDirection = IsRtlText(next) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         _lyricNextBlock.Visibility = showNext ? Visibility.Visible : Visibility.Collapsed;
 
+        // Extra context lines above and below when expanded vertically in floating mode
+        double headerH = isVertical
+            ? Math.Max(cfg?.showAlbumCover != false ? _art.Height : 0, _titleRow.SlotHeight + (cfg?.showArtist != false ? _artistRow.SlotHeight + 4 : 0))
+            : 0;
+        int extraPairs = (hasManualHeight && !hideContextForBilingual)
+            ? ComputeExtraContextPairs(effectiveH, headerH, _lyricCurrentRow.SlotHeight, _lyricPrevBlock.FontSize, isVertical, _isTaskbarMode)
+            : 0;
+
+        bool canPickFromLyrics = !DemoMode && _lyrics != null && _lyrics.Count > 0 && _renderedIndex >= 0;
+        bool useTranslated = canPickFromLyrics
+            && ShouldShowTranslatedOnChip(cfg, TranslationService.Instance.State)
+            && TranslationService.Instance.MatchesCurrentLyrics();
+
+        string PickContextLine(int idx)
+        {
+            if (!canPickFromLyrics || idx < 0 || idx >= _lyrics.Count) return "";
+            string orig = _lyrics[idx].Text ?? "";
+            if (!useTranslated) return orig;
+            string tr = TranslationService.Instance.GetTranslatedLine(idx);
+            return !string.IsNullOrWhiteSpace(tr) ? tr : orig;
+        }
+
+        // Collect non-empty lines above _renderedIndex - 1 (skipping blank LRC spacer lines)
+        var aboveLines = new List<string>(extraPairs);
+        if (extraPairs > 0 && canPickFromLyrics)
+        {
+            for (int idx = _renderedIndex - 2; idx >= 0 && aboveLines.Count < extraPairs; idx--)
+            {
+                string txt = PickContextLine(idx);
+                if (!string.IsNullOrWhiteSpace(txt))
+                    aboveLines.Add(txt);
+            }
+        }
+        for (int slot = 0; slot < MaxExtraContextLines; slot++)
+        {
+            int distFromPrev = MaxExtraContextLines - slot;
+            var tb = _extraPrevBlocks[slot];
+            if (distFromPrev <= aboveLines.Count)
+            {
+                string txt = aboveLines[distFromPrev - 1];
+                tb.Text = txt;
+                tb.FlowDirection = IsRtlText(txt) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+                tb.Opacity = Math.Max(0.20, 0.42 - distFromPrev * 0.05);
+                tb.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                tb.Text = "";
+                tb.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        // Collect non-empty lines below _renderedIndex + 1 (skipping blank LRC spacer lines)
+        var belowLines = new List<string>(extraPairs);
+        if (extraPairs > 0 && canPickFromLyrics)
+        {
+            for (int idx = _renderedIndex + 2; idx < _lyrics.Count && belowLines.Count < extraPairs; idx++)
+            {
+                string txt = PickContextLine(idx);
+                if (!string.IsNullOrWhiteSpace(txt))
+                    belowLines.Add(txt);
+            }
+        }
+        for (int slot = 0; slot < MaxExtraContextLines; slot++)
+        {
+            var tb = _extraNextBlocks[slot];
+            if (slot < belowLines.Count)
+            {
+                string txt = belowLines[slot];
+                tb.Text = txt;
+                tb.FlowDirection = IsRtlText(txt) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+                tb.Opacity = Math.Max(0.20, 0.42 - (slot + 1) * 0.05);
+                tb.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                tb.Text = "";
+                tb.Visibility = Visibility.Collapsed;
+            }
+        }
+
         bool changed = _lyricCurrentRow.LineText != cur;
         bool lineAdvanced = _renderedIndex != _lastAnimatedIndex;
         bool isRtl = IsRtlText(cur);
@@ -1492,12 +1776,31 @@ public class ChipView : Grid
         _lyricCurrentRow.Text.Text = cur;
         _lyricCurrentRow.Text.FlowDirection = isRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         _lyricCurrentRow.Text.HorizontalAlignment = isRtl ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+
+        if (showTranslatedRow)
+        {
+            bool trRtl = IsRtlText(curTrans);
+            _lyricTranslatedRow.LineText = curTrans;
+            _lyricTranslatedRow.Text.Text = curTrans;
+            _lyricTranslatedRow.Text.FlowDirection = trRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            _lyricTranslatedRow.Text.HorizontalAlignment = trRtl ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            _lyricTranslatedRow.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            _lyricTranslatedRow.LineText = "";
+            _lyricTranslatedRow.Text.Text = "";
+            _lyricTranslatedRow.Visibility = Visibility.Collapsed;
+        }
+
         _lastLineDuration = duration;
         UpdateLyricMarquee(forceRestart: lineAdvanced);
 
         if (changed && lineAdvanced && App.Config?.lyricsAnimationStyle != "none")
         {
             RunIntro(_lyricCurrentRow, App.Config?.lyricsAnimationStyle ?? "fade", App.Config?.lyricsAnimationDuration ?? 250);
+            if (showTranslatedRow)
+                RunIntro(_lyricTranslatedRow, App.Config?.lyricsAnimationStyle ?? "fade", App.Config?.lyricsAnimationDuration ?? 250);
         }
     }
 
@@ -1505,6 +1808,8 @@ public class ChipView : Grid
     {
         double containerW = _lyricsCol.ActualWidth > 10 ? _lyricsCol.ActualWidth : 150.0;
         UpdateRowMarquee(_lyricCurrentRow, containerW, _lyricsFontFamily, _lastLineDuration, forceRestart);
+        if (_lyricTranslatedRow.Visibility == Visibility.Visible)
+            UpdateRowMarquee(_lyricTranslatedRow, containerW, _lyricsFontFamily, _lastLineDuration, forceRestart);
     }
 
     private void UpdateRowMarquee(LineRow row, double containerW, FontFamily family, double lineDuration, bool forceRestart = false)

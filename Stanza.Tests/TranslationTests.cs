@@ -158,6 +158,7 @@ public class TranslationTests
 
     [Theory]
     [InlineData(true, "translated", "original", "ready", true)]
+    [InlineData(true, "bilingual", "original", "ready", true)]
     [InlineData(true, "follow", "bilingual", "ready", true)]
     [InlineData(true, "follow", "translated", "ready", true)]
     [InlineData(true, "follow", "original", "ready", false)]
@@ -174,6 +175,25 @@ public class TranslationTests
             aiTranslateDisplayMode = popupMode,
         };
         Assert.Equal(expected, ChipView.ShouldShowTranslatedOnChip(cfg, trState));
+    }
+
+    [Theory]
+    [InlineData(true, "bilingual", "original", "ready", true)]
+    [InlineData(true, "follow", "bilingual", "ready", true)]
+    [InlineData(true, "follow", "translated", "ready", false)]
+    [InlineData(true, "translated", "bilingual", "ready", false)]
+    [InlineData(true, "bilingual", "bilingual", "translating", false)]
+    [InlineData(false, "bilingual", "bilingual", "ready", false)]
+    public void ChipShouldShowBilingualOnChip_RespectsModesAndState(
+        bool enabled, string chipMode, string popupMode, string trState, bool expected)
+    {
+        var cfg = new AppConfig
+        {
+            aiTranslateEnabled = enabled,
+            aiTranslateChipMode = chipMode,
+            aiTranslateDisplayMode = popupMode,
+        };
+        Assert.Equal(expected, ChipView.ShouldShowBilingualOnChip(cfg, trState));
     }
 
     [Fact]

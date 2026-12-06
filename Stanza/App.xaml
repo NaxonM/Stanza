@@ -850,27 +850,59 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="MenuItem">
-                            <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="20"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Path x:Name="chk" Grid.Column="0"
-                                          Data="M 2,7.5 L 5.5,11 L 12,3.5"
-                                          Stroke="#FF4C8DFF" StrokeThickness="1.8"
-                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                          VerticalAlignment="Center" HorizontalAlignment="Left"
-                                          Visibility="Collapsed"/>
-                                    <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center"
-                                                      RecognizesAccessKey="True"/>
-                                </Grid>
-                            </Border>
+                            <Grid>
+                                <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="20"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Path x:Name="chk" Grid.Column="0"
+                                              Data="M 2,7.5 L 5.5,11 L 12,3.5"
+                                              Stroke="#FF4C8DFF" StrokeThickness="1.8"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              VerticalAlignment="Center" HorizontalAlignment="Left"
+                                              Visibility="Collapsed"/>
+                                        <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center"
+                                                          RecognizesAccessKey="True"/>
+                                        <Path x:Name="arrow" Grid.Column="2"
+                                              Data="M 0,0 L 4,4 L 0,8"
+                                              Stroke="#FF9AA0B4" StrokeThickness="1.5"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              VerticalAlignment="Center" Margin="12,0,0,0"
+                                              Visibility="Collapsed"/>
+                                    </Grid>
+                                </Border>
+                                <Popup x:Name="PART_Popup"
+                                       AllowsTransparency="True"
+                                       Focusable="False"
+                                       IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                                       Placement="Right"
+                                       HorizontalOffset="-2"
+                                       VerticalOffset="-5"
+                                       PopupAnimation="Fade">
+                                    <Border Background="#FF161821"
+                                            BorderBrush="#26FFFFFF"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="5"
+                                            MinWidth="208">
+                                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                                    </Border>
+                                </Popup>
+                            </Grid>
                             <ControlTemplate.Triggers>
+                                <Trigger Property="HasItems" Value="True">
+                                    <Setter TargetName="arrow" Property="Visibility" Value="Visible"/>
+                                </Trigger>
                                 <Trigger Property="IsChecked" Value="True">
                                     <Setter TargetName="chk" Property="Visibility" Value="Visible"/>
                                 </Trigger>
                                 <Trigger Property="IsHighlighted" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#1EFFFFFF"/>
+                                </Trigger>
+                                <Trigger Property="IsSubmenuOpen" Value="True">
                                     <Setter TargetName="bd" Property="Background" Value="#1EFFFFFF"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">

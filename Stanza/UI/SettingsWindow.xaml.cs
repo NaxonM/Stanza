@@ -248,6 +248,7 @@ public partial class SettingsWindow : Window
                 if (aiChipOriginal != null)
                 {
                     aiChipOriginal.IsChecked = App.Config.aiTranslateChipMode == "original";
+                    aiChipBoth.IsChecked = App.Config.aiTranslateChipMode == "bilingual";
                     aiChipFollow.IsChecked = App.Config.aiTranslateChipMode == "follow";
                     aiChipTranslated.IsChecked = App.Config.aiTranslateChipMode == "translated";
                 }
@@ -376,6 +377,8 @@ public partial class SettingsWindow : Window
         taskbarRight.IsChecked = c.taskbarAlign == "right";
         taskbarBlend.IsChecked = c.taskbarBlend;
         hideFullscreen.IsChecked = c.hideInFullscreen;
+        alwaysOnTop.IsChecked = c.alwaysOnTop;
+        clickThrough.IsChecked = c.clickThrough;
         embedTaskbar.IsChecked = c.embedTaskbar;
         taskbarAutoFit.IsChecked = c.taskbarAutoFit;
 
@@ -407,9 +410,10 @@ public partial class SettingsWindow : Window
         aiDisplayOriginal.IsChecked = c.aiTranslateDisplayMode == "original";
         aiDisplayTranslated.IsChecked = c.aiTranslateDisplayMode == "translated";
         aiDisplayBilingual.IsChecked = !aiDisplayOriginal.IsChecked.Value && !aiDisplayTranslated.IsChecked.Value;
+        aiChipBoth.IsChecked = c.aiTranslateChipMode == "bilingual";
         aiChipFollow.IsChecked = c.aiTranslateChipMode == "follow";
         aiChipTranslated.IsChecked = c.aiTranslateChipMode == "translated";
-        aiChipOriginal.IsChecked = !aiChipFollow.IsChecked.Value && !aiChipTranslated.IsChecked.Value;
+        aiChipOriginal.IsChecked = !aiChipBoth.IsChecked.Value && !aiChipFollow.IsChecked.Value && !aiChipTranslated.IsChecked.Value;
         SelectProviderCombo(aiProvider, aiModel, c.aiTranslateProvider);
         aiEndpoint.Text = c.aiTranslateEndpoint ?? "";
         aiModel.Text = c.aiTranslateModel ?? "";
@@ -889,6 +893,8 @@ public partial class SettingsWindow : Window
         c.taskbarAlign = newAlign;
         c.taskbarBlend = taskbarBlend.IsChecked == true;
         c.hideInFullscreen = hideFullscreen.IsChecked == true;
+        c.alwaysOnTop = alwaysOnTop.IsChecked == true;
+        c.clickThrough = clickThrough.IsChecked == true;
         c.embedTaskbar = embedTaskbar.IsChecked == true;
         c.taskbarAutoFit = taskbarAutoFit.IsChecked == true;
 
@@ -914,6 +920,7 @@ public partial class SettingsWindow : Window
         c.aiTranslateDisplayMode = aiDisplayOriginal.IsChecked == true ? "original"
             : aiDisplayTranslated.IsChecked == true ? "translated" : "bilingual";
         c.aiTranslateChipMode = aiChipTranslated.IsChecked == true ? "translated"
+            : aiChipBoth.IsChecked == true ? "bilingual"
             : aiChipFollow.IsChecked == true ? "follow" : "original";
         c.aiTranslateProvider = (aiProvider.SelectedItem as ComboBoxItem)?.Tag as string ?? "openai";
         c.aiTranslateEndpoint = aiEndpoint.Text?.Trim() ?? "";
@@ -961,6 +968,16 @@ public partial class SettingsWindow : Window
         {
             rowTaskbarBlend.IsEnabled = isTaskbar;
             rowTaskbarBlend.Opacity = isTaskbar ? 1.0 : 0.45;
+        }
+        if (rowAlwaysOnTop != null)
+        {
+            rowAlwaysOnTop.IsEnabled = !isTaskbar;
+            rowAlwaysOnTop.Opacity = !isTaskbar ? 1.0 : 0.45;
+        }
+        if (rowClickThrough != null)
+        {
+            rowClickThrough.IsEnabled = !isTaskbar;
+            rowClickThrough.Opacity = !isTaskbar ? 1.0 : 0.45;
         }
 
         if (titleColorSwatch != null && customTitleColor != null)
@@ -1387,6 +1404,9 @@ public partial class SettingsWindow : Window
     {
         if (App.Config != null)
         {
+            App.Config.floatingPanelWidth = null;
+            App.Config.floatingLyricsWidth = null;
+            App.Config.chipHeight = 0;
             App.Config.popupWidth = null;
             App.Config.popupHeight = null;
             App.Config.popupLyricsCollapsed = false;

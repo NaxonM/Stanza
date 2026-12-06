@@ -24,6 +24,9 @@ public class AppConfig
     public bool showAlbumCover { get; set; } = true;
     public int albumCoverSize { get; set; } = 0;      // 0 = auto-fit
     public int maxPanelWidth { get; set; } = 180;
+    public int? floatingPanelWidth { get; set; } = null;     // hover-resized width override in floating mode
+    public int? floatingLyricsWidth { get; set; } = null;    // hover-resized lyrics width override in floating mode
+    public int chipHeight { get; set; } = 0;                 // 0 = auto-fit height in floating mode
     public int titleArtistSpacing { get; set; } = 2;
     public bool showTitle { get; set; } = true;
     public int titleFontSize { get; set; } = 14;
@@ -73,6 +76,8 @@ public class AppConfig
     public bool taskbarAutoFit { get; set; } = true;     // fit into the widest free gap at placement
     public bool taskbarBlend { get; set; } = true;       // no chip background on the taskbar (native look)
     public bool hideInFullscreen { get; set; } = true;   // hide chip+popup while a fullscreen app runs
+    public bool alwaysOnTop { get; set; } = true;        // keep floating chip above other windows
+    public bool clickThrough { get; set; } = false;      // pass mouse input through floating chip (WS_EX_TRANSPARENT)
     public double? taskbarX { get; set; } = null;        // horizontal position along the bar
     public double? taskbarY { get; set; } = null;        // unused for anchoring (vertical is band-locked); null-safe for old configs
     public bool verboseLogging { get; set; } = false;
@@ -86,7 +91,7 @@ public class AppConfig
     public string aiTranslateModel { get; set; } = "gpt-4.1-mini";
     public string aiTranslateTargetLang { get; set; } = "English";
     public string aiTranslateDisplayMode { get; set; } = "bilingual"; // original|bilingual|translated
-    public string aiTranslateChipMode { get; set; } = "original";     // original|follow|translated
+    public string aiTranslateChipMode { get; set; } = "original";     // original|bilingual|translated|follow
     public bool aiFailoverEnabled { get; set; } = false;
     public string aiFailoverProvider { get; set; } = "openrouter";
     public string aiFailoverEndpoint { get; set; } = "https://openrouter.ai/api/v1";

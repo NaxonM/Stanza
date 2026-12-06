@@ -213,4 +213,60 @@ public class ChipLayoutTests
             hasPrev: true, hasNext: true);
         Assert.Equal((true, true), vertical);
     }
+
+    [Fact]
+    public void ComputeResizedCaps_ScalesHorizontalAndVerticalModesWithinBounds()
+    {
+        var horiz = new AppConfig { chipOrientation = "horizontal", maxPanelWidth = 180, maxLyricsWidth = 200 };
+        var (p1, l1) = ChipView.ComputeResizedCaps(horiz, hasTrackInfo: true, showLyricsPanel: true, 180, 200, 100);
+        Assert.True(p1 > 180 && l1 > 200);
+
+        var (p2, l2) = ChipView.ComputeResizedCaps(horiz, hasTrackInfo: false, showLyricsPanel: true, 180, 200, -500);
+        Assert.Equal(180, p2);
+        Assert.Equal(60, l2);
+
+        var vert = new AppConfig { chipOrientation = "vertical", maxPanelWidth = 180, maxLyricsWidth = 200 };
+        var (vp, vl) = ChipView.ComputeResizedCaps(vert, hasTrackInfo: true, showLyricsPanel: true, 180, 200, 120);
+        Assert.Equal(320, vp);
+        Assert.Equal(320, vl);
+
+        var (vpMax, vlMax) = ChipView.ComputeResizedCaps(vert, hasTrackInfo: true, showLyricsPanel: true, 500, 500, 500);
+        Assert.Equal(592, vpMax);
+        Assert.Equal(592, vlMax);
+
+        Assert.Equal(180, ChipView.ComputeResizedHeight(vert, 110, 70));
+        Assert.Equal(72, ChipView.ComputeResizedHeight(vert, 110, -200));
+        Assert.Equal(480, ChipView.ComputeResizedHeight(horiz, 48, 800));
+        Assert.Equal(48, ChipView.ComputeResizedHeight(horiz, 48, -50));
+
+        var tallVert = new AppConfig { chipOrientation = "vertical", chipHeight = 180 };
+        var tallLayout = ChipView.ComputeLayoutGeometry(tallVert, isTaskbarMode: false, 48, hasTrackInfo: true, showLyricsPanel: true);
+        Assert.Equal(180, tallLayout.Height);
+
+        Assert.Equal(0, ChipView.ComputeExtraContextPairs(double.NaN, 48, 18, 10, isVertical: true, isTaskbarMode: false));
+        Assert.Equal(0, ChipView.ComputeExtraContextPairs(220, 48, 18, 10, isVertical: true, isTaskbarMode: true));
+        Assert.True(ChipView.ComputeExtraContextPairs(320, 60, 18, 10, isVertical: true, isTaskbarMode: false) >= 4);
+
+        Assert.True(ChipWindow.ShouldChipBeTopmost(new AppConfig { chipMode = "floating", alwaysOnTop = true }));
+        Assert.False(ChipWindow.ShouldChipBeTopmost(new AppConfig { chipMode = "floating", alwaysOnTop = false }));
+        Assert.True(ChipWindow.ShouldChipBeTopmost(new AppConfig { chipMode = "taskbar", alwaysOnTop = false }));
+
+        Assert.True(ChipWindow.ShouldChipBeClickThrough(new AppConfig { chipMode = "floating", clickThrough = true }));
+        Assert.False(ChipWindow.ShouldChipBeClickThrough(new AppConfig { chipMode = "floating", clickThrough = false }));
+        Assert.False(ChipWindow.ShouldChipBeClickThrough(new AppConfig { chipMode = "taskbar", clickThrough = true }));
+
+        var isolated = new AppConfig
+        {
+            maxPanelWidth = 180,
+            maxLyricsWidth = 200,
+            floatingPanelWidth = 340,
+            floatingLyricsWidth = 360,
+            chipHeight = 200,
+        };
+        var tbLayout = ChipView.ComputeLayoutGeometry(isolated, isTaskbarMode: true, targetHeight: 48, hasTrackInfo: true, showLyricsPanel: true);
+        var flLayout = ChipView.ComputeLayoutGeometry(isolated, isTaskbarMode: false, targetHeight: 48, hasTrackInfo: true, showLyricsPanel: true);
+        Assert.Equal(48, tbLayout.Height);
+        Assert.True(flLayout.Width > tbLayout.Width);
+        Assert.Equal(200, flLayout.Height);
+    }
 }
