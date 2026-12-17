@@ -212,6 +212,13 @@ public class ChipLayoutTests
             targetHeight: 48, curSlotHeight: 18, contextFontSize: 10,
             hasPrev: true, hasNext: true);
         Assert.Equal((true, true), vertical);
+
+        // Tall expanded floating horizontal chip (160px) fits both adjacent context lines even with 24pt font
+        var tallFloating = ChipView.ComputeContextLineVisibility(
+            contextLines: 1, isTaskbarMode: false, isVertical: false,
+            targetHeight: 160, curSlotHeight: 33, contextFontSize: 14,
+            hasPrev: true, hasNext: true);
+        Assert.Equal((true, true), tallFloating);
     }
 
     [Fact]

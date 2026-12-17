@@ -41,6 +41,8 @@ public partial class SettingsWindow : Window
     private bool _loading = true;
     private bool _syncing = false;
     private bool _dirty = false;
+    private bool _primaryKeyDirty = false;
+    private bool _failoverKeyDirty = false;
     private bool _closed = false;
     private bool _confirmClearMine = false;
     private int _trueVal = 1;
@@ -227,7 +229,7 @@ public partial class SettingsWindow : Window
         _clearMineResetTimer.Stop();
         _resetPlacementTimer?.Stop();
         NormalizeAllNumericBoxes();
-        if (_dirty || _saveDebounce.IsEnabled)
+        if (_dirty || _primaryKeyDirty || _failoverKeyDirty || _saveDebounce.IsEnabled)
             FlushSave();
         base.OnClosed(e);
     }
@@ -242,9 +244,31 @@ public partial class SettingsWindow : Window
             try
             {
                 if (showAlbumCover != null) showAlbumCover.IsChecked = App.Config.showAlbumCover;
+                if (showTitle != null) showTitle.IsChecked = App.Config.showTitle;
                 if (showArtist != null) showArtist.IsChecked = App.Config.showArtist;
+                if (showLyrics != null) showLyrics.IsChecked = App.Config.showLyrics;
+                if (showLyricsInTab != null) showLyricsInTab.IsChecked = App.Config.showLyrics;
+                if (fetchLyricsOnline != null) fetchLyricsOnline.IsChecked = App.Config.fetchLyricsOnline;
+                if (highlightCurrentLine != null) highlightCurrentLine.IsChecked = App.Config.highlightCurrentLine;
+                if (transparentBg != null) transparentBg.IsChecked = App.Config.transparentBackground;
                 if (taskbarBlend != null) taskbarBlend.IsChecked = App.Config.taskbarBlend;
+                if (taskbarAutoFit != null) taskbarAutoFit.IsChecked = App.Config.taskbarAutoFit;
+                if (embedTaskbar != null) embedTaskbar.IsChecked = App.Config.embedTaskbar;
+                if (hideFullscreen != null) hideFullscreen.IsChecked = App.Config.hideInFullscreen;
+                if (alwaysOnTop != null) alwaysOnTop.IsChecked = App.Config.alwaysOnTop;
+                if (clickThrough != null) clickThrough.IsChecked = App.Config.clickThrough;
+                if (modeFloating != null) modeFloating.IsChecked = App.Config.chipMode != "taskbar";
+                if (modeTaskbar != null) modeTaskbar.IsChecked = App.Config.chipMode == "taskbar";
+                if (taskbarLeft != null) taskbarLeft.IsChecked = App.Config.taskbarAlign != "right";
+                if (taskbarRight != null) taskbarRight.IsChecked = App.Config.taskbarAlign == "right";
+                if (orientHorizontal != null) orientHorizontal.IsChecked = App.Config.chipOrientation != "vertical";
+                if (orientVertical != null) orientVertical.IsChecked = App.Config.chipOrientation == "vertical";
                 if (autostart != null) autostart.IsChecked = App.Config.autostart;
+                if (showTrayIcon != null) showTrayIcon.IsChecked = App.Config.showTrayIcon;
+                if (verboseLogging != null) verboseLogging.IsChecked = App.Config.verboseLogging;
+                if (checkUpdatesOnStartup != null) checkUpdatesOnStartup.IsChecked = App.Config.checkUpdatesOnStartup;
+                if (aiTranslateAuto != null) aiTranslateAuto.IsChecked = App.Config.aiTranslateAuto;
+                if (aiFailoverEnabled != null) aiFailoverEnabled.IsChecked = App.Config.aiFailoverEnabled;
                 if (aiChipOriginal != null)
                 {
                     aiChipOriginal.IsChecked = App.Config.aiTranslateChipMode == "original";
@@ -852,14 +876,20 @@ public partial class SettingsWindow : Window
         c.artistFontFamily = artistFont.Text?.Trim() ?? "";
         c.artistFontSize = Int(artistFontSize, c.artistFontSize, 8, 72);
         c.useCustomArtistColor = customArtistColor.IsChecked == true;
-        c.maxPanelWidth = Int(maxPanelWidth, c.maxPanelWidth, 80, 600);
+        int nextPanelW = Int(maxPanelWidth, c.maxPanelWidth, 80, 600);
+        if (nextPanelW != c.maxPanelWidth)
+            c.floatingPanelWidth = null;
+        c.maxPanelWidth = nextPanelW;
         c.titleArtistSpacing = Int(titleArtistSpacing, c.titleArtistSpacing, 0, 20);
 
         c.showLyrics = showLyrics.IsChecked == true;
         c.fetchLyricsOnline = fetchLyricsOnline.IsChecked == true;
         c.highlightCurrentLine = highlightCurrentLine.IsChecked == true;
         c.compactLyricsContextLines = Int(contextLines, c.compactLyricsContextLines, 0, 2);
-        c.maxLyricsWidth = Int(maxLyricsWidth, c.maxLyricsWidth, 60, 600);
+        int nextLyricsW = Int(maxLyricsWidth, c.maxLyricsWidth, 60, 600);
+        if (nextLyricsW != c.maxLyricsWidth)
+            c.floatingLyricsWidth = null;
+        c.maxLyricsWidth = nextLyricsW;
         c.lyricsFontFamily = lyricsFont.Text?.Trim() ?? "";
         c.lyricsFontSize = Int(lyricsFontSize, c.lyricsFontSize, 8, 72);
         c.popupLyricsFontSize = Int(popupLyricsFontSize, c.popupLyricsFontSize, 8, 72);
@@ -1044,8 +1074,10 @@ public partial class SettingsWindow : Window
         _syncing = true;
         aiMultiKeysBox.Text = raw;
         _syncing = false;
-        SecretStore.SaveApiKey(raw, AppConfig.AiKeyPath);
         UpdateMultiKeyBadge(raw);
+        _primaryKeyDirty = true;
+        _saveDebounce.Stop();
+        _saveDebounce.Start();
     }
 
     private void AiMultiKeysBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -1055,8 +1087,10 @@ public partial class SettingsWindow : Window
         _syncing = true;
         aiApiKey.Password = raw.Replace("\r\n", ", ").Replace('\n', ',');
         _syncing = false;
-        SecretStore.SaveApiKey(raw, AppConfig.AiKeyPath);
         UpdateMultiKeyBadge(raw);
+        _primaryKeyDirty = true;
+        _saveDebounce.Stop();
+        _saveDebounce.Start();
     }
 
     private void ClearAiKey_Click(object sender, RoutedEventArgs e)
@@ -1065,8 +1099,10 @@ public partial class SettingsWindow : Window
         aiApiKey.Password = "";
         aiMultiKeysBox.Text = "";
         _syncing = false;
+        _primaryKeyDirty = false;
         SecretStore.ClearApiKey(AppConfig.AiKeyPath);
         UpdateMultiKeyBadge("");
+        App.Instance?.ConfigChangedReload();
         if (aiTestStatus != null)
         {
             aiTestStatus.Text = "Primary API key(s) cleared.";
@@ -1078,7 +1114,9 @@ public partial class SettingsWindow : Window
     private void AiFailoverApiKey_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading || _syncing) return;
-        SecretStore.SaveApiKey(aiFailoverApiKey.Password ?? "", AppConfig.AiFailoverKeyPath);
+        _failoverKeyDirty = true;
+        _saveDebounce.Stop();
+        _saveDebounce.Start();
     }
 
     private void ClearFailoverKey_Click(object sender, RoutedEventArgs e)
@@ -1086,7 +1124,9 @@ public partial class SettingsWindow : Window
         _syncing = true;
         aiFailoverApiKey.Password = "";
         _syncing = false;
+        _failoverKeyDirty = false;
         SecretStore.ClearApiKey(AppConfig.AiFailoverKeyPath);
+        App.Instance?.ConfigChangedReload();
         if (aiFailoverStatus != null)
         {
             aiFailoverStatus.Text = "Backup API key(s) cleared.";
@@ -1153,6 +1193,16 @@ public partial class SettingsWindow : Window
         if (_saveDebounce.IsEnabled)
             _saveDebounce.Stop();
         _dirty = false;
+        if (_primaryKeyDirty)
+        {
+            _primaryKeyDirty = false;
+            SecretStore.SaveApiKey(aiMultiKeysBox?.Text ?? aiApiKey?.Password ?? "", AppConfig.AiKeyPath);
+        }
+        if (_failoverKeyDirty)
+        {
+            _failoverKeyDirty = false;
+            SecretStore.SaveApiKey(aiFailoverApiKey?.Password ?? "", AppConfig.AiFailoverKeyPath);
+        }
         App.Config?.Save();
         App.Instance?.ConfigChangedReload();
         UpdateShortcutStatus();

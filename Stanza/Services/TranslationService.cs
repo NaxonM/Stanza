@@ -59,17 +59,32 @@ public class TranslationService : INotifyPropertyChanged
         public bool s { get; set; }
     }
 
-    private readonly object _cacheGate = new();
-    private readonly object _diskWriteGate = new();
-    private Dictionary<string, CacheEntry> _cache = new(StringComparer.Ordinal);
-    private bool _cacheDirty;
-    private long _cacheGeneration;
-    private System.Windows.Threading.DispatcherTimer _cacheSaveTimer;
+    private readonly LruJsonCache<CacheEntry> _lruCache;
     private CancellationTokenSource _cts;
     private int _requestId;
     private bool _attached;
     private int _primaryKeyCursor;
     private int _failoverKeyCursor;
+
+    public TranslationService()
+    {
+        _lruCache = new LruJsonCache<CacheEntry>(
+            MaxPayloadBytes,
+            "translation cache",
+            e => e.a,
+            (e, a) => e.a = a,
+            e => new CacheEntry
+            {
+                a = e.a,
+                l = e.l != null ? new List<string>(e.l) : null,
+                s = e.s,
+            },
+            snap => JsonSerializer.Serialize(snap),
+            json => JsonSerializer.Deserialize<Dictionary<string, CacheEntry>>(json) ?? new(StringComparer.Ordinal),
+            "{}",
+            createTimerOnConstruct: false);
+        _lruCache.SetDefaultPathProvider(() => AppConfig.TranslationsCachePath);
+    }
 
     public string State { get; private set; } = "idle"; // idle|translating|ready|skipped|error
     public string ErrorMessage { get; private set; } = "";
@@ -77,7 +92,7 @@ public class TranslationService : INotifyPropertyChanged
     public string ActiveRouteLabel { get; private set; } = "";
     public IReadOnlyList<string> TranslatedLines { get; private set; }
     public string TranslatedPlain { get; private set; } = "";
-    public int CachedCount { get { lock (_cacheGate) return _cache.Count; } }
+    public int CachedCount => _lruCache.Count;
 
     public event PropertyChangedEventHandler PropertyChanged;
 
@@ -86,15 +101,7 @@ public class TranslationService : INotifyPropertyChanged
         if (_attached) return;
         _attached = true;
 
-        _cacheSaveTimer = new System.Windows.Threading.DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(2),
-        };
-        _cacheSaveTimer.Tick += (_, _) =>
-        {
-            _cacheSaveTimer.Stop();
-            _ = FlushCacheAsync();
-        };
+        _lruCache.EnsureTimer();
 
         LyricsService.Instance.PropertyChanged += OnLyricsPropertyChanged;
         if (App.Instance != null)
@@ -157,8 +164,12 @@ public class TranslationService : INotifyPropertyChanged
     private int CancelPendingRequest()
     {
         int next = Interlocked.Increment(ref _requestId);
-        try { _cts?.Cancel(); } catch { }
-        _cts = null;
+        var prev = Interlocked.Exchange(ref _cts, null);
+        if (prev != null)
+        {
+            try { prev.Cancel(); } catch { }
+            try { prev.Dispose(); } catch { }
+        }
         return next;
     }
 
@@ -454,13 +465,7 @@ public class TranslationService : INotifyPropertyChanged
 
     private bool TryApplyFromCache(string key)
     {
-        CacheEntry entry = null;
-        lock (_cacheGate)
-        {
-            if (_cache.TryGetValue(key, out entry))
-                entry.a = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        }
-        if (entry == null) return false;
+        if (!_lruCache.TryGetAndTouch(key, out var entry)) return false;
         if (entry.s)
         {
             CancelPendingRequest();
@@ -1077,8 +1082,9 @@ public class TranslationService : INotifyPropertyChanged
             Logger.Log($"TranslationService indexed alignment repair failed: {ex.Message}");
         }
 
-        // Never shift subsequent lines in a multi-line chunk onto wrong LRC timestamps
-        return new List<string>(chunk);
+        // Never shift subsequent lines in a multi-line chunk onto wrong LRC timestamps,
+        // and never cache untranslated source lines as a completed translation.
+        throw new InvalidOperationException($"AI returned mismatched line count for chunk of {chunk.Count} lines.");
     }
 
     public static List<string> ParseBatchResponse(string rawContent, IReadOnlyList<string> originals)
@@ -1485,208 +1491,31 @@ public class TranslationService : INotifyPropertyChanged
     public void PutCacheEntry(string key, IReadOnlyList<string> lines, long? accessTimeMs = null, bool skipped = false)
     {
         if (string.IsNullOrEmpty(key) || lines == null) return;
-        lock (_cacheGate)
+        _lruCache.Put(key, new CacheEntry
         {
-            _cache[key] = new CacheEntry
-            {
-                a = accessTimeMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                l = skipped ? new List<string>() : new List<string>(lines),
-                s = skipped,
-            };
-            _cacheDirty = true;
-        }
-        RestartCacheSaveTimer();
-    }
-
-    private void RestartCacheSaveTimer()
-    {
-        if (_cacheSaveTimer == null) return;
-        try
-        {
-            if (_cacheSaveTimer.Dispatcher.CheckAccess())
-            {
-                _cacheSaveTimer.Stop();
-                _cacheSaveTimer.Start();
-            }
-            else
-            {
-                _cacheSaveTimer.Dispatcher.BeginInvoke(() =>
-                {
-                    _cacheSaveTimer.Stop();
-                    _cacheSaveTimer.Start();
-                });
-            }
-        }
-        catch
-        {
-            _ = FlushCacheAsync();
-        }
-    }
-
-    private void StopCacheSaveTimer()
-    {
-        if (_cacheSaveTimer == null) return;
-        try
-        {
-            if (_cacheSaveTimer.Dispatcher.CheckAccess())
-                _cacheSaveTimer.Stop();
-            else
-                _cacheSaveTimer.Dispatcher.BeginInvoke(() => _cacheSaveTimer.Stop());
-        }
-        catch { }
-    }
-
-    private Dictionary<string, CacheEntry> CloneCacheSnapshotLocked()
-    {
-        return _cache.ToDictionary(
-            kv => kv.Key,
-            kv => new CacheEntry
-            {
-                a = kv.Value.a,
-                l = kv.Value.l != null ? new List<string>(kv.Value.l) : null,
-                s = kv.Value.s,
-            },
-            StringComparer.Ordinal);
+            a = accessTimeMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            l = skipped ? new List<string>() : new List<string>(lines),
+            s = skipped,
+        });
     }
 
     public void LoadPersistentCache() => LoadPersistentCache(AppConfig.TranslationsCachePath);
 
-    public void LoadPersistentCache(string path)
-    {
-        if (!File.Exists(path)) return;
-        try
-        {
-            var json = File.ReadAllText(path);
-            var parsed = JsonSerializer.Deserialize<Dictionary<string, CacheEntry>>(json);
-            if (parsed != null)
-            {
-                lock (_cacheGate)
-                {
-                    _cache = new Dictionary<string, CacheEntry>(parsed, StringComparer.Ordinal);
-                    _cacheDirty = false;
-                    _cacheGeneration++;
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.Log($"Translation cache load failed: {ex.Message}");
-        }
-    }
+    public void LoadPersistentCache(string path) => _lruCache.Load(path);
 
     public void ClearCache() => ClearCache(AppConfig.TranslationsCachePath);
 
     public void ClearCache(string path)
     {
-        lock (_cacheGate)
-        {
-            _cache.Clear();
-            _cacheDirty = false;
-            _cacheGeneration++;
-        }
-        StopCacheSaveTimer();
-        lock (_diskWriteGate)
-        {
-            try
-            {
-                if (File.Exists(path))
-                    File.Delete(path);
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"Translation cache clear failed: {ex.Message}");
-            }
-        }
+        _lruCache.Clear(path, deleteFile: true);
         Reset();
     }
 
     public void FlushCache() => FlushCache(AppConfig.TranslationsCachePath);
 
-    public void FlushCache(string path)
-    {
-        Dictionary<string, CacheEntry> snapshot;
-        long gen;
-        lock (_cacheGate)
-        {
-            if (!_cacheDirty) return;
-            _cacheDirty = false;
-            gen = _cacheGeneration;
-            snapshot = CloneCacheSnapshotLocked();
-        }
-        SavePersistentCacheSnapshot(snapshot, path, gen);
-    }
+    public void FlushCache(string path) => _lruCache.Flush(path);
 
     public Task FlushCacheAsync() => FlushCacheAsync(AppConfig.TranslationsCachePath);
 
-    public Task FlushCacheAsync(string path)
-    {
-        Dictionary<string, CacheEntry> snapshot;
-        long gen;
-        lock (_cacheGate)
-        {
-            if (!_cacheDirty) return Task.CompletedTask;
-            _cacheDirty = false;
-            gen = _cacheGeneration;
-            snapshot = CloneCacheSnapshotLocked();
-        }
-        return Task.Run(() => SavePersistentCacheSnapshot(snapshot, path, gen));
-    }
-
-    private void SavePersistentCacheSnapshot(Dictionary<string, CacheEntry> snapshot, string path, long expectedGeneration)
-    {
-        lock (_diskWriteGate)
-        {
-            if (Volatile.Read(ref _cacheGeneration) != expectedGeneration)
-                return;
-
-            try
-            {
-                var dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir))
-                    Directory.CreateDirectory(dir);
-
-                var evictedKeys = new List<(string Key, long AccessTime)>();
-                string json = "";
-                for (int guard = 0; guard < 80; guard++)
-                {
-                    json = JsonSerializer.Serialize(snapshot);
-                    if (Encoding.UTF8.GetByteCount(json) <= MaxPayloadBytes) break;
-                    if (snapshot.Count == 0) break;
-
-                    int drop = Math.Max(1, snapshot.Count / 20);
-                    foreach (var kv in snapshot.OrderBy(kv => kv.Value.a).Take(drop).ToList())
-                    {
-                        evictedKeys.Add((kv.Key, kv.Value.a));
-                        snapshot.Remove(kv.Key);
-                    }
-                    if (snapshot.Count == 0)
-                    {
-                        json = "{}";
-                        break;
-                    }
-                }
-
-                AtomicFile.WriteAllTextAtomic(path, json);
-
-                if (evictedKeys.Count > 0)
-                {
-                    lock (_cacheGate)
-                    {
-                        if (Volatile.Read(ref _cacheGeneration) == expectedGeneration)
-                        {
-                            foreach (var (evKey, evictedA) in evictedKeys)
-                            {
-                                if (_cache.TryGetValue(evKey, out var current) && current.a <= evictedA)
-                                    _cache.Remove(evKey);
-                            }
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"Translation cache save failed: {ex.Message}");
-            }
-        }
-    }
+    public Task FlushCacheAsync(string path) => _lruCache.FlushAsync(path);
 }

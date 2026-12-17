@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Stanza.Tests;
 
-[Collection("Logger")]
+[Collection("LyricsService")]
 public class LoggerTests
 {
     private static string ReadLogFile()

@@ -150,7 +150,7 @@ public partial class App : Application
 
         Config = AppConfig.Load();
         _lastAppliedAutostart = Config.autostart;
-        if (Config.autostart || HasLegacyAutostart())
+        if (Config.autostart || HasAutostartEntry())
             UpdateAutostart();
         Directory.CreateDirectory(AppConfig.DataDir);
 
@@ -658,7 +658,7 @@ public partial class App : Application
 
     public void NotifyConfigChanged() => ConfigChanged?.Invoke();
 
-    private static bool HasLegacyAutostart()
+    private static bool HasAutostartEntry()
     {
         try
         {
@@ -681,8 +681,6 @@ public partial class App : Application
                 @"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
             var exe = Environment.ProcessPath;
             if (key == null || string.IsNullOrEmpty(exe)) return;
-            if (key.GetValueNames().Contains("Stanza", StringComparer.OrdinalIgnoreCase))
-                key.DeleteValue("Stanza", false);
             if (Config?.autostart == true)
                 key.SetValue("Stanza", $"\"{exe}\"");
             else if (key.GetValueNames().Contains("Stanza", StringComparer.OrdinalIgnoreCase))

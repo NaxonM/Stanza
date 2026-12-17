@@ -92,7 +92,6 @@ public class ChipView : Grid
     private IReadOnlyList<LyricLine> _lyrics;
     private int _renderedIndex = -1;
     private int _lastAnimatedIndex = -1;
-    private bool _isLyricsActive;
     private double _lastLineDuration = -1;
     private bool _isHovered;
 
@@ -106,8 +105,6 @@ public class ChipView : Grid
     private Brush _artistBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#cdb8bb"));
     private Brush _lyricsDimBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#a8939a"));
 
-    public double CurrentSlotCenterOffset { get; private set; } = double.NaN;
-    public double LyricContainerWidth { get; set; } = double.NaN;
     public ChipWindow OwnerWindow { get; set; }
 
     public static bool IsRtlText(string text)
@@ -1039,7 +1036,8 @@ public class ChipView : Grid
         bool isVertical = !_isTaskbarMode && string.Equals(c.chipOrientation, "vertical", StringComparison.OrdinalIgnoreCase);
         if (!_isTaskbarMode && !isVertical)
         {
-            double availCtxPerLine = Math.Max(0, (44.0 - _lyricCurrentRow.SlotHeight) / 2.0);
+            double effH = c?.chipHeight > 0 ? Math.Clamp(c.chipHeight, 48, 480) : 48.0;
+            double availCtxPerLine = Math.Max(0, (effH - 4.0 - _lyricCurrentRow.SlotHeight) / 2.0);
             double maxCtxFont = Math.Max(8.5, Math.Floor((availCtxPerLine / 1.35) * 2.0) / 2.0);
             contextSize = Math.Min(contextSize, maxCtxFont);
         }
@@ -1551,7 +1549,6 @@ public class ChipView : Grid
             }
         }
 
-        _isLyricsActive = showLyricsPanel;
         _lastLineDuration = lineDuration;
 
         _titleRow.Visibility = effectiveTitle ? Visibility.Visible : Visibility.Collapsed;
@@ -1639,7 +1636,7 @@ public class ChipView : Grid
         if (isVertical) return (hasPrev, hasNext);
         if (isTaskbarMode && targetHeight < 32) return (false, false);
 
-        double chipH = isTaskbarMode ? targetHeight : 48.0;
+        double chipH = isTaskbarMode ? targetHeight : Math.Max(48.0, targetHeight);
         double vMargin = isTaskbarMode ? 3.0 : 4.0;
         double availH = Math.Max(0, chipH - vMargin);
         double curH = curSlotHeight > 0 ? curSlotHeight : 16.0;
@@ -1674,7 +1671,7 @@ public class ChipView : Grid
             effectiveContext,
             _isTaskbarMode,
             isVertical,
-            _targetHeight,
+            _isTaskbarMode ? _targetHeight : Math.Max(48.0, effectiveH),
             _lyricCurrentRow.SlotHeight,
             _lyricPrevBlock.FontSize,
             !string.IsNullOrWhiteSpace(prev),
@@ -1697,7 +1694,11 @@ public class ChipView : Grid
             : 0;
 
         bool canPickFromLyrics = !DemoMode && _lyrics != null && _lyrics.Count > 0 && _renderedIndex >= 0;
+        bool useBilingual = canPickFromLyrics
+            && ShouldShowBilingualOnChip(cfg, TranslationService.Instance.State)
+            && TranslationService.Instance.MatchesCurrentLyrics();
         bool useTranslated = canPickFromLyrics
+            && !useBilingual
             && ShouldShowTranslatedOnChip(cfg, TranslationService.Instance.State)
             && TranslationService.Instance.MatchesCurrentLyrics();
 

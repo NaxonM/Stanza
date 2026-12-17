@@ -118,7 +118,18 @@ public static class SecretStore
             try
             {
                 File.WriteAllBytes(tmp, protectedBytes);
-                File.Move(tmp, path, overwrite: true);
+                for (int attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        File.Move(tmp, path, overwrite: true);
+                        break;
+                    }
+                    catch (Exception ex) when (attempt < 5 && ex is UnauthorizedAccessException or IOException)
+                    {
+                        Thread.Sleep(15);
+                    }
+                }
             }
             finally
             {

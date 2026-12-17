@@ -23,8 +23,6 @@ public class AlbumArtBox : Border
     private readonly Border _progressFill;
     private double _lastRatio;
 
-    public bool ShowProgress { get; set; } = true;
-
     public AlbumArtBox()
     {
         CornerRadius = new CornerRadius(8);

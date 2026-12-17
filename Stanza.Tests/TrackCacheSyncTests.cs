@@ -41,13 +41,7 @@ public class TrackCacheSyncTests
             Assert.Contains("ali yazar veli bozar", aliKey);
 
             // Seed cache entry for Ali Yazar Veli Bozar and simulate an active in-flight CTS from a previous track
-            var cacheField = typeof(TranslationService).GetField("_cache", flags)!;
-            var entryType = typeof(TranslationService).GetNestedType("CacheEntry", BindingFlags.NonPublic)!;
-            var entry = Activator.CreateInstance(entryType)!;
-            entryType.GetProperty("a")!.SetValue(entry, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-            entryType.GetProperty("l")!.SetValue(entry, new List<string> { "علی می‌نویسد، ولی خراب می‌کند" });
-            var cacheDict = cacheField.GetValue(ts)!;
-            cacheDict.GetType().GetProperty("Item")!.SetValue(cacheDict, entry, new object[] { aliKey });
+            ts.PutCacheEntry(aliKey, new[] { "علی می‌نویسد، ولی خراب می‌کند" });
 
             using var prevCts = new CancellationTokenSource();
             typeof(TranslationService).GetField("_cts", flags)!.SetValue(ts, prevCts);
@@ -75,7 +69,7 @@ public class TrackCacheSyncTests
         }
         finally
         {
-            ts.Reset();
+            ts.ClearCache(System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"stanza-sync-cleanup-{Guid.NewGuid():N}.json"));
             ls.Reset();
             App.Config = origConfig;
         }

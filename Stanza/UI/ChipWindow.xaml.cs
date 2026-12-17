@@ -31,7 +31,6 @@ public partial class ChipWindow : Window
     private bool _closed;
     private readonly SemaphoreSlim _modeLock = new(1, 1);
     private DispatcherTimer _zorderTimer;     // 500ms: z-order reassert + fullscreen watch
-    private DateTime _lastManualDrag = DateTime.MinValue;
     private bool _fsHidden;                   // auto-hidden because a fullscreen app is up
 
     public ChipWindow()
@@ -130,7 +129,16 @@ public partial class ChipWindow : Window
                 ? (m.Track ?? "")
                 : $"{m.Artist} - {m.Track}";
             if (!string.IsNullOrWhiteSpace(text))
-                Clipboard.SetText(text);
+            {
+                try
+                {
+                    Clipboard.SetDataObject(text, true);
+                }
+                catch (ExternalException ex)
+                {
+                    Logger.Log($"Clipboard copy failed: {ex.Message}");
+                }
+            }
         });
         menu.Items.Add(miPlay);
         menu.Items.Add(miPrev);
@@ -318,17 +326,6 @@ public partial class ChipWindow : Window
                 App.Instance.ConfigChangedReload();
             }
         };
-        void HookCheckableDirty(System.Windows.Controls.ItemCollection items)
-        {
-            foreach (System.Windows.Controls.MenuItem mi in items.OfType<System.Windows.Controls.MenuItem>())
-            {
-                if (mi.IsCheckable)
-                    mi.Click += (_, _) => _menuDirty = true;
-                if (mi.HasItems)
-                    HookCheckableDirty(mi.Items);
-            }
-        }
-        HookCheckableDirty(menu.Items);
     }
     private bool _menuDirty;
 
@@ -339,10 +336,14 @@ public partial class ChipWindow : Window
         return mi;
     }
 
-    private static System.Windows.Controls.MenuItem ToggleItem(string header, Func<bool> get, Action<bool> set)
+    private System.Windows.Controls.MenuItem ToggleItem(string header, Func<bool> get, Action<bool> set)
     {
         var mi = new System.Windows.Controls.MenuItem { Header = header, IsCheckable = true, IsChecked = get() };
-        mi.Click += (_, _) => set(mi.IsChecked);
+        mi.Click += (_, _) =>
+        {
+            set(mi.IsChecked);
+            _menuDirty = true;
+        };
         return mi;
     }
 
@@ -830,19 +831,6 @@ public partial class ChipWindow : Window
         return (_occBar.Left + leftPx) / _occScale;
     }
 
-    /// Does anything occupy the chip's current span (or spill into the tray)?
-    private bool SpanOccupied(double leftDip, double widthDip)
-    {
-        if (_occ == null) return false;
-        int s = Math.Clamp((int)((leftDip - _occBar.Left) * _occScale), 0, _occW - 1);
-        int e = Math.Clamp((int)((leftDip + widthDip - _occBar.Left) * _occScale), 0, _occW - 1);
-        for (int x = s; x <= e; x++)
-            if (_occ[x]) return true;
-        if (!_trayNotifyRect.IsEmpty && (leftDip + widthDip) * _occScale > _trayNotifyRect.Left - 4)
-            return true;
-        return false;
-    }
-
     private async Task<double?> AutoFitXAsync(double chipDipW)
     {
         if (!await BuildScanAsync()) return null;   // bad frame → no placement change
@@ -1097,8 +1085,14 @@ public partial class ChipWindow : Window
     /// pass clicks through fully transparent (alpha=0) pixels at the win32 layer,
     /// so a fully transparent chip background made the chip click-through (drag
     /// broken). Alpha=1 is imperceptible yet solid to hit-testing.
-    private static readonly Brush ClickThroughGuard =
-        new SolidColorBrush(System.Windows.Media.Color.FromArgb(1, 0, 0, 0));
+    private static readonly Brush ClickThroughGuard = CreateFrozenGuard();
+
+    private static Brush CreateFrozenGuard()
+    {
+        var b = new SolidColorBrush(System.Windows.Media.Color.FromArgb(1, 0, 0, 0));
+        b.Freeze();
+        return b;
+    }
 
     /// Taskbar blend mode: no visible chip background — text rides directly on the
     /// bar (TrafficMonitor-style) over an alpha-1 hit-test guard.
@@ -1421,7 +1415,6 @@ public partial class ChipWindow : Window
         Cursor = CursorForEdges(hx, hy);
         EdgeSnap();
         SavePosition();
-        App.Config?.Save();
         App.Instance?.NotifyConfigChanged();
     }
 
@@ -1465,7 +1458,6 @@ public partial class ChipWindow : Window
             double barRight = _taskbarRect.Right / scale;
             Left = Math.Clamp(Left, barLeft + 4, Math.Max(barLeft + 4, barRight - 4 - ActualWidth));
             // manual placement wins: stop auto-fit from re-flowing over the user
-            _lastManualDrag = DateTime.UtcNow;
             if (App.Config.taskbarAutoFit)
             {
                 App.Config.taskbarAutoFit = false;

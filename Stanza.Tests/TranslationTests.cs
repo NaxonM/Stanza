@@ -647,4 +647,104 @@ public class TranslationSingletonTests
             ls.Reset();
         }
     }
+
+    [Fact]
+    public async System.Threading.Tasks.Task TranslationService_ChunkCountMismatch_FailsAndDoesNotCacheUntranslatedLines()
+    {
+        var ts = TranslationService.Instance;
+        var ls = LyricsService.Instance;
+        var oldConfig = App.Config;
+
+        int port = TranslationTests.GetFreeTcpPort();
+        string baseUrl = $"http://127.0.0.1:{port}/v1";
+        using var listener = new System.Net.HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+
+        var serverTask = System.Threading.Tasks.Task.Run(async () =>
+        {
+            while (listener.IsListening)
+            {
+                try
+                {
+                    var ctx = await listener.GetContextAsync();
+                    // Always return 1 line for a 2-line chunk so both primary and indexed repair fail alignment
+                    string body = "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"{\\\"translations\\\":[\\\"فقط یک خط\\\"]}\"}}]}";
+                    byte[] buf = Encoding.UTF8.GetBytes(body);
+                    ctx.Response.StatusCode = 200;
+                    ctx.Response.ContentType = "application/json";
+                    await ctx.Response.OutputStream.WriteAsync(buf);
+                    ctx.Response.Close();
+                }
+                catch { break; }
+            }
+        });
+
+        try
+        {
+            ts.Reset();
+            ls.Reset();
+            string track = "MismatchTrack_" + Guid.NewGuid().ToString("N");
+            string artist = "MismatchArtist";
+            ls.LastTrack = track;
+            ls.LastArtist = artist;
+            ls.LastAlbum = "";
+            ls.LastLengthSec = 180;
+            string userKey = LyricsService.UserKey(track, artist, "");
+            ls.SaveUserLyrics("[00:05.00]First English line\n[00:10.00]Second English line", userKey);
+
+            App.Config = new AppConfig
+            {
+                aiTranslateEnabled = true,
+                aiTranslateAuto = false,
+                aiTranslateProvider = "ollama",
+                aiTranslateEndpoint = baseUrl,
+                aiTranslateModel = "llama3.2",
+                aiTranslateTargetLang = "Persian",
+            };
+
+            int countBefore = ts.CachedCount;
+            await ts.TranslateCurrentAsync(force: true);
+
+            Assert.Equal("error", ts.State);
+            Assert.Equal("", ts.ActiveCacheKey);
+            Assert.Equal(countBefore, ts.CachedCount);
+
+            ls.RemoveUserLyrics(userKey);
+        }
+        finally
+        {
+            listener.Stop();
+            await serverTask;
+            App.Config = oldConfig;
+            ts.Reset();
+            ls.Reset();
+        }
+    }
+
+    [Fact]
+    public void TranslationService_LoadPersistentCache_CorruptedFileCreatesBackupAndStartsClean()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"sc-tr-corrupt-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        var corruptFile = Path.Combine(tempDir, "translations-cache.json");
+
+        try
+        {
+            File.WriteAllText(corruptFile, "{ invalid translation json,,, ");
+
+            TranslationService.Instance.LoadPersistentCache(corruptFile);
+
+            var corruptBackups = Directory.GetFiles(tempDir, "translations-cache.json.corrupt-*");
+            Assert.Single(corruptBackups);
+            Assert.Equal("{ invalid translation json,,, ", File.ReadAllText(corruptBackups[0]));
+            Assert.Equal(0, TranslationService.Instance.CachedCount);
+        }
+        finally
+        {
+            TranslationService.Instance.ClearCache(corruptFile);
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
 }

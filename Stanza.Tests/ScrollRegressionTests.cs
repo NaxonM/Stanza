@@ -625,12 +625,31 @@ public class ScrollRegressionTests
                 App.Config.aiTranslateTargetLang = "Japanese";
                 App.Config.showAlbumCover = true;
                 App.Config.showArtist = false;
+                App.Config.clickThrough = true;
+                App.Config.chipMode = "taskbar";
+                App.Config.floatingPanelWidth = 340;
                 typeof(SettingsWindow).GetMethod("OnConfigChangedLive", flags)!.Invoke(win, null);
                 var aiTargetLang = (ComboBox)win.FindName("aiTargetLang")!;
                 var showArtist = (ToggleButton)win.FindName("showArtist")!;
+                var clickThrough = (ToggleButton)win.FindName("clickThrough")!;
+                var modeTaskbar = (RadioButton)win.FindName("modeTaskbar")!;
                 Assert.Equal("Japanese", aiTargetLang.Text);
                 Assert.True(showAlbumCover.IsChecked);
                 Assert.False(showArtist.IsChecked);
+                Assert.True(clickThrough.IsChecked);
+                Assert.True(modeTaskbar.IsChecked);
+
+                // Editing another field must NOT clobber external toggle changes
+                var showTitle = (ToggleButton)win.FindName("showTitle")!;
+                showTitle.IsChecked = false;
+                Assert.True(App.Config.clickThrough);
+                Assert.Equal("taskbar", App.Config.chipMode);
+
+                // Changing maxPanelWidth clears hover-resized floatingPanelWidth override
+                var maxPanelWidth = (TextBox)win.FindName("maxPanelWidth")!;
+                maxPanelWidth.Text = "240";
+                Assert.Equal(240, App.Config.maxPanelWidth);
+                Assert.Null(App.Config.floatingPanelWidth);
 
                 // RaiseShortcut validation helper & Escape status clearing
                 Assert.False(SettingsWindow.TryFormatCapturedShortcut(Key.ImeProcessed, Key.None, ModifierKeys.None, out _, out _, out bool imeIgnored));

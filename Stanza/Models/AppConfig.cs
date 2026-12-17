@@ -66,7 +66,6 @@ public class AppConfig
     public double? chipX { get; set; } = null;          // last chip position; null = first run
     public double? chipY { get; set; } = null;
     public string chipOrientation { get; set; } = "horizontal"; // horizontal | vertical
-    public string chipLyricsSide { get; set; } = "left";       // lyrics left of info (default) or right
     public bool chipEdgeSnap { get; set; } = true;
     public bool autostart { get; set; } = false;
     public bool showTrayIcon { get; set; } = true;
@@ -100,23 +99,6 @@ public class AppConfig
     [JsonIgnore]
     public static string DataDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Stanza");
-
-    public static void MigrateLegacyDataDir(string legacyDir, string dataDir, string configFilePath)
-    {
-        try
-        {
-            if (!Directory.Exists(legacyDir) || File.Exists(configFilePath)) return;
-
-            Directory.CreateDirectory(dataDir);
-            foreach (var file in Directory.GetFiles(legacyDir))
-            {
-                var dest = Path.Combine(dataDir, Path.GetFileName(file));
-                if (!File.Exists(dest))
-                    File.Copy(file, dest, overwrite: false);
-            }
-        }
-        catch { }
-    }
 
     [JsonIgnore]
     public static string FilePath => Path.Combine(DataDir, "config.json");

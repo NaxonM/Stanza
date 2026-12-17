@@ -31,7 +31,6 @@ public sealed class UpdateService
     };
 
     public UpdateCheckResult LastResult { get; private set; }
-    public event Action<UpdateCheckResult> ResultChanged;
 
     public static bool TryParseVersion(string raw, out Version parsed)
         => TryParseVersion(raw, out parsed, out _);
@@ -161,7 +160,6 @@ public sealed class UpdateService
         }
 
         LastResult = result;
-        ResultChanged?.Invoke(result);
         return result;
     }
 }

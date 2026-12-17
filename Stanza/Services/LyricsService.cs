@@ -37,7 +37,7 @@ public class LyricsService : INotifyPropertyChanged
         ? Math.Ceiling(SyncedLyrics[^1].Time + 5.0)
         : 0;
 
-    private Dictionary<string, CacheEntry> _memoryCache = new(StringComparer.Ordinal);
+    private readonly LruJsonCache<CacheEntry> _lruCache;
     private Dictionary<string, CacheEntry> _userMap = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _negativeCache = new(StringComparer.Ordinal);
     private readonly object _negativeCacheLock = new();
@@ -45,25 +45,39 @@ public class LyricsService : INotifyPropertyChanged
     private long _blockedUntilMs;
     private int _requestId;
 
-    private readonly System.Windows.Threading.DispatcherTimer _cacheSaveTimer;
-    private bool _cacheDirty;
-    private long _cacheGeneration;
-    private readonly object _cacheGate = new();
-    private readonly object _diskWriteGate = new();
-
     public LyricsService()
     {
-        _cacheSaveTimer = new System.Windows.Threading.DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(2)
-        };
-        _cacheSaveTimer.Tick += OnCacheSaveTimerTick;
+        _lruCache = new LruJsonCache<CacheEntry>(
+            MaxPayloadBytes,
+            "lyrics cache",
+            e => e.a,
+            (e, a) => e.a = a,
+            e => new CacheEntry
+            {
+                k = e.k,
+                p = e.p,
+                a = e.a,
+                l = e.l != null ? e.l.Select(row => row != null ? new List<double>(row) : new List<double>()).ToList() : new List<List<double>>(),
+                t = e.t != null ? new List<string>(e.t) : new List<string>()
+            },
+            snap => JsonSerializer.Serialize(new { v = 2, entries = snap }),
+            DeserializeWrappedEntries,
+            JsonSerializer.Serialize(new { v = 2, entries = new Dictionary<string, CacheEntry>() }));
+        _lruCache.SetDefaultPathProvider(() => AppConfig.FetchedCachePath);
     }
 
-    private void OnCacheSaveTimerTick(object sender, EventArgs e)
+    private static Dictionary<string, CacheEntry> DeserializeWrappedEntries(string text)
     {
-        _cacheSaveTimer.Stop();
-        _ = FlushCacheAsync();
+        JsonElement entriesElement;
+        using (var doc = JsonDocument.Parse(text))
+        {
+            entriesElement = doc.RootElement.TryGetProperty("entries", out var entries)
+                ? entries.Clone()
+                : default;
+        }
+        return entriesElement.ValueKind != JsonValueKind.Undefined
+            ? JsonSerializer.Deserialize<Dictionary<string, CacheEntry>>(entriesElement.GetRawText()) ?? new(StringComparer.Ordinal)
+            : new(StringComparer.Ordinal);
     }
 
     public string LastTrack = "", LastArtist = "", LastAlbum = "";
@@ -74,7 +88,7 @@ public class LyricsService : INotifyPropertyChanged
     public string CurrentKey => CacheKey(LastTrack, LastArtist, LastAlbum, DurationSeconds(LastLengthSec));
     public string CurrentUserKey => UserKey(LastTrack, LastArtist, LastAlbum);
     public bool HasUserLyrics => _userMap.ContainsKey(CurrentUserKey) || _userMap.ContainsKey(CurrentKey);
-    public int FetchedCount { get { lock (_cacheGate) return _memoryCache.Count; } }
+    public int FetchedCount => _lruCache.Count;
     public int UserCount => _userMap.Count;
 
     public event PropertyChangedEventHandler PropertyChanged;
@@ -191,11 +205,18 @@ public class LyricsService : INotifyPropertyChanged
     public void Reset()
     {
         Interlocked.Increment(ref _requestId);
-        try { _cts?.Cancel(); } catch { }
-        _cts = null;
+        CancelAndDisposeCts();
         SetState("idle", null, "");
         RetryAfterSec = 0;
         Raise(nameof(RetryAfterSec));
+    }
+
+    private void CancelAndDisposeCts()
+    {
+        var prev = Interlocked.Exchange(ref _cts, null);
+        if (prev == null) return;
+        try { prev.Cancel(); } catch { }
+        try { prev.Dispose(); } catch { }
     }
 
     private void SetState(string state, IReadOnlyList<LyricLine> synced, string plain)
@@ -244,8 +265,7 @@ public class LyricsService : INotifyPropertyChanged
         // Supersede and cancel any previous in-flight lyrics fetch immediately so even cache/ad/offline
         // early returns cannot be overwritten later by a slow response from the prior track.
         int id = Interlocked.Increment(ref _requestId);
-        try { _cts?.Cancel(); } catch { }
-        _cts = null;
+        CancelAndDisposeCts();
 
         if (string.IsNullOrEmpty(track) || string.IsNullOrEmpty(artist))
         {
@@ -271,13 +291,7 @@ public class LyricsService : INotifyPropertyChanged
             return;
         }
 
-        CacheEntry cached;
-        lock (_cacheGate)
-        {
-            if (_memoryCache.TryGetValue(key, out cached))
-                cached.a = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        }
-        if (cached != null)
+        if (_lruCache.TryGetAndTouch(key, out var cached))
         {
             ApplyResult(ExpandEntry(cached), false);
             return;
@@ -609,143 +623,23 @@ public class LyricsService : INotifyPropertyChanged
     public void PutCache(string key, ApiResult result)
     {
         if (result == null || result.Kind is "rateLimited" or "ad" or "none") return;
-        lock (_cacheGate)
-        {
-            _memoryCache[key] = CompactEntry(result);
-            _cacheDirty = true;
-        }
-        RestartCacheSaveTimer();
+        _lruCache.Put(key, CompactEntry(result));
         Raise(nameof(FetchedCount));
-    }
-
-    private Dictionary<string, CacheEntry> CloneCacheSnapshotLocked()
-    {
-        var snapshot = new Dictionary<string, CacheEntry>(_memoryCache.Count, StringComparer.Ordinal);
-        foreach (var kv in _memoryCache)
-        {
-            var v = kv.Value;
-            if (v == null) continue;
-            snapshot[kv.Key] = new CacheEntry
-            {
-                k = v.k,
-                p = v.p,
-                a = v.a,
-                l = v.l != null ? v.l.Select(row => row != null ? new List<double>(row) : new List<double>()).ToList() : new List<List<double>>(),
-                t = v.t != null ? new List<string>(v.t) : new List<string>()
-            };
-        }
-        return snapshot;
-    }
-
-    private void RestartCacheSaveTimer()
-    {
-        try
-        {
-            if (_cacheSaveTimer.Dispatcher.CheckAccess())
-            {
-                _cacheSaveTimer.Stop();
-                _cacheSaveTimer.Start();
-            }
-            else
-            {
-                _cacheSaveTimer.Dispatcher.BeginInvoke(() =>
-                {
-                    _cacheSaveTimer.Stop();
-                    _cacheSaveTimer.Start();
-                });
-            }
-        }
-        catch
-        {
-            _ = FlushCacheAsync();
-        }
     }
 
     public void FlushCache() => FlushCache(AppConfig.FetchedCachePath);
 
-    public void FlushCache(string path)
-    {
-        Dictionary<string, CacheEntry> snapshot;
-        long gen;
-        lock (_cacheGate)
-        {
-            if (!_cacheDirty) return;
-            _cacheDirty = false;
-            gen = _cacheGeneration;
-            snapshot = CloneCacheSnapshotLocked();
-        }
-
-        SavePersistentCacheSnapshot(snapshot, path, gen);
-    }
+    public void FlushCache(string path) => _lruCache.Flush(path);
 
     public Task FlushCacheAsync() => FlushCacheAsync(AppConfig.FetchedCachePath);
 
-    public Task FlushCacheAsync(string path)
-    {
-        Dictionary<string, CacheEntry> snapshot;
-        long gen;
-        lock (_cacheGate)
-        {
-            if (!_cacheDirty) return Task.CompletedTask;
-            _cacheDirty = false;
-            gen = _cacheGeneration;
-            snapshot = CloneCacheSnapshotLocked();
-        }
-
-        return Task.Run(() => SavePersistentCacheSnapshot(snapshot, path, gen));
-    }
+    public Task FlushCacheAsync(string path) => _lruCache.FlushAsync(path);
 
     public void LoadPersistentCache() => LoadPersistentCache(AppConfig.FetchedCachePath);
 
     public void LoadPersistentCache(string path)
     {
-        if (!File.Exists(path))
-        {
-            lock (_cacheGate)
-            {
-                _memoryCache = new(StringComparer.Ordinal);
-                _cacheDirty = false;
-                _cacheGeneration++;
-            }
-            return;
-        }
-        Dictionary<string, CacheEntry> loaded;
-        try
-        {
-            var text = File.ReadAllText(path);
-            JsonElement entriesElement;
-            using (var doc = JsonDocument.Parse(text))
-            {
-                if (doc.RootElement.TryGetProperty("entries", out var entries))
-                    entriesElement = entries.Clone();
-                else
-                    entriesElement = default;
-            }
-            loaded = entriesElement.ValueKind != JsonValueKind.Undefined
-                ? JsonSerializer.Deserialize<Dictionary<string, CacheEntry>>(entriesElement.GetRawText()) ?? new(StringComparer.Ordinal)
-                : new(StringComparer.Ordinal);
-        }
-        catch (Exception ex)
-        {
-            Logger.Log($"LyricsService.LoadPersistentCache failed: {ex.Message}");
-            try
-            {
-                var corruptPath = $"{path}.corrupt-{DateTime.Now:yyyyMMddHHmmss}";
-                File.Copy(path, corruptPath, overwrite: true);
-                Logger.Log($"Backed up corrupt lyrics cache to {corruptPath}");
-            }
-            catch (Exception copyEx)
-            {
-                Logger.Log($"Failed to backup corrupt lyrics cache: {copyEx.Message}");
-            }
-            loaded = new(StringComparer.Ordinal);
-        }
-        lock (_cacheGate)
-        {
-            _memoryCache = loaded;
-            _cacheDirty = false;
-            _cacheGeneration++;
-        }
+        _lruCache.Load(path);
         Raise(nameof(FetchedCount));
     }
 
@@ -757,17 +651,7 @@ public class LyricsService : INotifyPropertyChanged
         try
         {
             var text = File.ReadAllText(path);
-            JsonElement entriesElement;
-            using (var doc = JsonDocument.Parse(text))
-            {
-                if (doc.RootElement.TryGetProperty("entries", out var entries))
-                    entriesElement = entries.Clone();
-                else
-                    entriesElement = default;
-            }
-            _userMap = entriesElement.ValueKind != JsonValueKind.Undefined
-                ? JsonSerializer.Deserialize<Dictionary<string, CacheEntry>>(entriesElement.GetRawText()) ?? new(StringComparer.Ordinal)
-                : new(StringComparer.Ordinal);
+            _userMap = DeserializeWrappedEntries(text);
         }
         catch (Exception ex)
         {
@@ -785,61 +669,6 @@ public class LyricsService : INotifyPropertyChanged
             _userMap = new(StringComparer.Ordinal);
         }
         Raise(nameof(UserCount));
-    }
-
-    private void SavePersistentCacheSnapshot(Dictionary<string, CacheEntry> snapshot, string path, long expectedGeneration)
-    {
-        lock (_diskWriteGate)
-        {
-            if (Volatile.Read(ref _cacheGeneration) != expectedGeneration)
-                return;
-
-            try
-            {
-                var dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir))
-                    Directory.CreateDirectory(dir);
-
-                var evictedKeys = new List<(string Key, long AccessTime)>();
-                string json = "";
-                for (int guard = 0; guard < 80; guard++)
-                {
-                    json = JsonSerializer.Serialize(new { v = 2, entries = snapshot });
-                    if (Encoding.UTF8.GetByteCount(json) <= MaxPayloadBytes) break;
-                    if (snapshot.Count == 0) break;
-                    var drop = Math.Max(1, snapshot.Count / 20);
-                    foreach (var kv in snapshot.OrderBy(kv => kv.Value.a).Take(drop).ToList())
-                    {
-                        evictedKeys.Add((kv.Key, kv.Value.a));
-                        snapshot.Remove(kv.Key);
-                    }
-                    if (snapshot.Count == 0)
-                    {
-                        json = JsonSerializer.Serialize(new { v = 2, entries = snapshot });
-                        break;
-                    }
-                }
-                AtomicFile.WriteAllTextAtomic(path, json);
-                if (evictedKeys.Count > 0)
-                {
-                    lock (_cacheGate)
-                    {
-                        if (Volatile.Read(ref _cacheGeneration) == expectedGeneration)
-                        {
-                            foreach (var (evKey, evictedA) in evictedKeys)
-                            {
-                                if (_memoryCache.TryGetValue(evKey, out var current) && current.a <= evictedA)
-                                    _memoryCache.Remove(evKey);
-                            }
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"LyricsService.SavePersistentCache failed: {ex.Message}");
-            }
-        }
     }
 
     private void SaveUserMap()
@@ -861,19 +690,11 @@ public class LyricsService : INotifyPropertyChanged
 
     public void ClearFetchedCache(string path)
     {
-        long gen;
-        lock (_cacheGate)
-        {
-            _memoryCache.Clear();
-            _cacheDirty = false;
-            gen = ++_cacheGeneration;
-        }
         lock (_negativeCacheLock)
         {
             _negativeCache.Clear();
         }
-        try { _cacheSaveTimer?.Stop(); } catch { }
-        SavePersistentCacheSnapshot(new Dictionary<string, CacheEntry>(StringComparer.Ordinal), path, gen);
+        _lruCache.Clear(path, deleteFile: false);
         Raise(nameof(FetchedCount));
     }
 
@@ -964,17 +785,12 @@ public class LyricsService : INotifyPropertyChanged
 
     public void Refetch()
     {
-        lock (_cacheGate)
-        {
-            if (_memoryCache.Remove(CurrentKey))
-                _cacheDirty = true;
-        }
+        _lruCache.Remove(CurrentKey);
         lock (_negativeCacheLock)
         {
             _negativeCache.Remove(CurrentKey);
             _negativeCache.Remove(CurrentUserKey);
         }
-        RestartCacheSaveTimer();
         _blockedUntilMs = 0;
         Request(LastTrack, LastArtist, LastAlbum, LastLengthSec);
     }

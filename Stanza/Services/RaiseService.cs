@@ -22,63 +22,68 @@ public static class RaiseService
     private const int SW_RESTORE = 9;
     private const int DWMWA_CLOAKED = 14;
 
-    public static void BringToFront(string processName, string identityHint)
+    public static void BringToFront(string processName)
     {
         if (string.IsNullOrEmpty(processName)) return;
 
-        IntPtr best = IntPtr.Zero;
-        foreach (var p in System.Diagnostics.Process.GetProcesses())
+        var procs = System.Diagnostics.Process.GetProcessesByName(processName);
+        try
         {
-            try
+            IntPtr best = IntPtr.Zero;
+            foreach (var p in procs)
             {
-                if (!string.Equals(p.ProcessName, processName, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (p.MainWindowHandle == IntPtr.Zero)
-                    continue;
-                var h = p.MainWindowHandle;
-                bool visible = IsWindowVisible(h);
-                bool cloaked = IsCloaked(h);
-                if (!visible || cloaked)
+                try
                 {
-                    // Chromium browsers or virtual-desktop-hidden windows may be cloaked,
-                    // and minimized windows may report !IsWindowVisible; skip pure tray-hidden
-                    // handles so they fall through to the relaunch fallback.
-                    if (best == IntPtr.Zero && (cloaked || IsIconic(h)))
-                        best = h;
-                    continue;
-                }
-                best = h;
-                if (!IsIconic(h)) break;
-            }
-            finally { p.Dispose(); }
-        }
-
-        if (best != IntPtr.Zero)
-        {
-            Activate(best);
-            return;
-        }
-
-        // No live window: relaunch the executable (existing instance usually focuses).
-        foreach (var p in System.Diagnostics.Process.GetProcesses())
-        {
-            try
-            {
-                if (!string.Equals(p.ProcessName, processName, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var exe = p.MainModule?.FileName;
-                if (!string.IsNullOrEmpty(exe))
-                {
-                    using var launched = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    var h = p.MainWindowHandle;
+                    if (h == IntPtr.Zero) continue;
+                    bool visible = IsWindowVisible(h);
+                    bool cloaked = IsCloaked(h);
+                    if (!visible || cloaked)
                     {
-                        FileName = exe,
-                        UseShellExecute = true,
-                    });
-                    return;
+                        // Chromium browsers or virtual-desktop-hidden windows may be cloaked,
+                        // and minimized windows may report !IsWindowVisible; skip pure tray-hidden
+                        // handles so they fall through to the relaunch fallback.
+                        if (best == IntPtr.Zero && (cloaked || IsIconic(h)))
+                            best = h;
+                        continue;
+                    }
+                    best = h;
+                    if (!IsIconic(h)) break;
                 }
+                catch { }
             }
-            catch { /* protected process: cannot read path */ }
-            finally { p.Dispose(); }
+
+            if (best != IntPtr.Zero)
+            {
+                Activate(best);
+                return;
+            }
+
+            // No live window: relaunch the executable (existing instance usually focuses).
+            foreach (var p in procs)
+            {
+                try
+                {
+                    var exe = p.MainModule?.FileName;
+                    if (!string.IsNullOrEmpty(exe))
+                    {
+                        using var launched = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = exe,
+                            UseShellExecute = true,
+                        });
+                        return;
+                    }
+                }
+                catch { /* protected process: cannot read path */ }
+            }
+        }
+        finally
+        {
+            foreach (var p in procs)
+            {
+                try { p.Dispose(); } catch { }
+            }
         }
     }
 

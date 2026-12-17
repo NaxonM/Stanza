@@ -1017,8 +1017,6 @@ public class MediaService : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("PositionSeconds"));
     }
 
-    private void UpdateProgress() => UpdateProgress(DateTime.UtcNow);
-
     private void UpdateProgress(DateTime nowUtc)
     {
         double len = EffectiveLength;
@@ -1193,7 +1191,7 @@ public class MediaService : INotifyPropertyChanged
     public void Raise()
     {
         if (!Ready) return;
-        RaiseService.BringToFront(CurrentProcessName, Identity);
+        RaiseService.BringToFront(CurrentProcessName);
     }
 
     // ── metadata normalization (port of normalizedMetadata) ────────────────
