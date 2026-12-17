@@ -232,10 +232,9 @@ public class ChipView : Grid
             double natW = naturalW > 0 ? naturalW : Text.DesiredSize.Width;
             if (natW <= containerW + 2)
             {
-                UpdateOverflowFade(false, isRtl);
+                OpacityMask = null;
                 return;
             }
-            UpdateOverflowFade(true, isRtl);
 
             var plan = BuildScrollPlan(isRtl, containerW, natW, lineDuration);
             _driftX.X = plan.HeadX;
@@ -275,6 +274,7 @@ public class ChipView : Grid
 
             _scrollClock = kf.CreateClock();
             _driftX.ApplyAnimationClock(TranslateTransform.XProperty, _scrollClock);
+            AttachFrameEdgeMask(containerW, natW);
         }
 
         public void StopHorizontalDrift()
@@ -284,34 +284,46 @@ public class ChipView : Grid
             _scrollText = null;
             _driftX.ApplyAnimationClock(TranslateTransform.XProperty, null);
             _driftX.X = 0;
-            UpdateOverflowFade(false, false);
+            if (OpacityMask != null) OpacityMask = null;
         }
 
-        private void UpdateOverflowFade(bool overflowing, bool isRtl)
+        private void AttachFrameEdgeMask(double containerW, double natW)
         {
-            if (!overflowing)
-            {
-                if (OpacityMask != null) OpacityMask = null;
-                return;
-            }
+            const double fadePx = 20.0;
+            double fadeFrac = containerW > 1 ? Math.Clamp(fadePx / containerW, 0.06, 0.18) : 0.10;
+            var opaque = Color.FromArgb(0xFF, 0, 0, 0);
+
+            var leftStop = new GradientStop(opaque, 0.0);
+            var rightStop = new GradientStop(opaque, 1.0);
+
             var mask = new LinearGradientBrush
             {
+                MappingMode = BrushMappingMode.Absolute,
                 StartPoint = new Point(0, 0),
-                EndPoint = new Point(1, 0),
+                EndPoint = new Point(Math.Max(1.0, containerW), 0),
             };
-            if (isRtl)
-            {
-                mask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0, 0, 0), 0.0));
-                mask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0.14));
-                mask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 1.0));
-            }
-            else
-            {
-                mask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0.0));
-                mask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0.86));
-                mask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0, 0, 0), 1.0));
-            }
+            mask.GradientStops.Add(leftStop);
+            mask.GradientStops.Add(new GradientStop(opaque, fadeFrac));
+            mask.GradientStops.Add(new GradientStop(opaque, 1.0 - fadeFrac));
+            mask.GradientStops.Add(rightStop);
             OpacityMask = mask;
+
+            void SyncMaskEdges()
+            {
+                double x = _driftX.X;
+                double leftOverflow = Math.Max(0.0, -x);
+                double rightOverflow = Math.Max(0.0, (x + natW) - containerW);
+
+                byte leftA = (byte)Math.Clamp(Math.Round(255.0 - leftOverflow * 20.0), 0, 255);
+                byte rightA = (byte)Math.Clamp(Math.Round(255.0 - rightOverflow * 20.0), 0, 255);
+
+                leftStop.Color = Color.FromArgb(leftA, 0, 0, 0);
+                rightStop.Color = Color.FromArgb(rightA, 0, 0, 0);
+            }
+
+            SyncMaskEdges();
+            if (_scrollClock != null)
+                _scrollClock.CurrentTimeInvalidated += (_, _) => SyncMaskEdges();
         }
 
         protected override Size MeasureOverride(Size available)

@@ -132,9 +132,12 @@ public class UiUxAuditTests
             startMethod.Invoke(titleRow, new object[] { 200.0, 120.0, -1.0, "Segoe UI" });
             Assert.Null(titleRow.OpacityMask);
 
-            // Overflows -> horizontal LinearGradientBrush OpacityMask applied
+            // Overflows -> dual-edge horizontal LinearGradientBrush OpacityMask mapped to frame width
             startMethod.Invoke(titleRow, new object[] { 120.0, 260.0, -1.0, "Segoe UI" });
-            Assert.IsType<LinearGradientBrush>(titleRow.OpacityMask);
+            var mask = Assert.IsType<LinearGradientBrush>(titleRow.OpacityMask);
+            Assert.Equal(4, mask.GradientStops.Count);
+            Assert.Equal(BrushMappingMode.Absolute, mask.MappingMode);
+            Assert.Equal(120.0, mask.EndPoint.X);
 
             // Stopping drift clears OpacityMask
             stopMethod.Invoke(titleRow, null);
