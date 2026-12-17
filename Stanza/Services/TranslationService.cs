@@ -242,89 +242,100 @@ public class TranslationService : INotifyPropertyChanged
         int myReq = CancelPendingRequest();
         var cts = new CancellationTokenSource();
         _cts = cts;
+        var ct = cts.Token;
 
         SetState("translating", "", key, null, "", "");
 
-        if (localAssessment == LanguageMatchAssessment.Ambiguous)
+        try
         {
-            var probeTarget = targets[0];
-            try
+            if (localAssessment == LanguageMatchAssessment.Ambiguous)
             {
-                bool sameLang = await CheckSameLanguageViaAiAsync(
-                    probeTarget.EndpointUrl, probeTarget.Model, probeTarget.ApiKey, targetLang, sourceLines, cts.Token);
-                if (myReq != Volatile.Read(ref _requestId) || cts.IsCancellationRequested) return;
-                if (sameLang)
+                var probeTarget = targets[0];
+                try
                 {
-                    PutCacheEntry(key, Array.Empty<string>(), skipped: true);
-                    if (string.Equals(BuildCurrentRequestCacheKey(out _, out _), key, StringComparison.Ordinal))
-                        SetState("skipped", "", key, null, "", $"Already in {targetLang}");
+                    bool sameLang = await CheckSameLanguageViaAiAsync(
+                        probeTarget.EndpointUrl, probeTarget.Model, probeTarget.ApiKey, targetLang, sourceLines, ct);
+                    if (myReq != Volatile.Read(ref _requestId) || ct.IsCancellationRequested) return;
+                    if (sameLang)
+                    {
+                        PutCacheEntry(key, Array.Empty<string>(), skipped: true);
+                        if (string.Equals(BuildCurrentRequestCacheKey(out _, out _), key, StringComparison.Ordinal))
+                            SetState("skipped", "", key, null, "", $"Already in {targetLang}");
+                        return;
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
                     return;
                 }
+                catch (Exception ex)
+                {
+                    if (myReq != Volatile.Read(ref _requestId) || ct.IsCancellationRequested) return;
+                    Logger.Log($"TranslationService language check skipped: {ex.Message}");
+                }
             }
-            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+
+            Exception lastError = null;
+            for (int attempt = 0; attempt < targets.Count; attempt++)
             {
-                return;
-            }
-            catch (Exception ex)
-            {
-                if (myReq != Volatile.Read(ref _requestId) || cts.IsCancellationRequested) return;
-                Logger.Log($"TranslationService language check skipped: {ex.Message}");
-            }
-        }
+                var t = targets[attempt];
+                try
+                {
+                    var translated = await RequestBatchTranslationAsync(
+                        t.EndpointUrl, t.Model, t.ApiKey, targetLang, sourceLines, ct);
+                    if (myReq != Volatile.Read(ref _requestId) || ct.IsCancellationRequested) return;
 
-        Exception lastError = null;
-        for (int attempt = 0; attempt < targets.Count; attempt++)
-        {
-            var t = targets[attempt];
-            try
-            {
-                var translated = await RequestBatchTranslationAsync(
-                    t.EndpointUrl, t.Model, t.ApiKey, targetLang, sourceLines, cts.Token);
-                if (myReq != Volatile.Read(ref _requestId) || cts.IsCancellationRequested) return;
+                    if (t.IsFailover)
+                        _failoverKeyCursor = t.KeySlotIndex;
+                    else
+                        _primaryKeyCursor = t.KeySlotIndex;
 
-                if (t.IsFailover)
-                    _failoverKeyCursor = t.KeySlotIndex;
-                else
-                    _primaryKeyCursor = t.KeySlotIndex;
+                    string routeLabel = t.IsFailover
+                        ? $"Failover: {t.ProviderId} #{t.KeySlotIndex + 1}"
+                        : $"{t.ProviderId} #{t.KeySlotIndex + 1}";
 
-                string routeLabel = t.IsFailover
-                    ? $"Failover: {t.ProviderId} #{t.KeySlotIndex + 1}"
-                    : $"{t.ProviderId} #{t.KeySlotIndex + 1}";
+                    PutCacheEntry(key, translated);
 
-                PutCacheEntry(key, translated);
+                    // Even if the user switched tracks before the HTTP response completed, keep the
+                    // completed translation in disk cache above, but never publish it onto another track.
+                    if (!string.Equals(BuildCurrentRequestCacheKey(out _, out _), key, StringComparison.Ordinal))
+                        return;
 
-                // Even if the user switched tracks before the HTTP response completed, keep the
-                // completed translation in disk cache above, but never publish it onto another track.
-                if (!string.Equals(BuildCurrentRequestCacheKey(out _, out _), key, StringComparison.Ordinal))
+                    SetState("ready", "", key, translated, string.Join("\n", translated), routeLabel);
                     return;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    if (myReq != Volatile.Read(ref _requestId) || ct.IsCancellationRequested) return;
+                    lastError = ex;
+                    Logger.Log($"TranslationService attempt {attempt + 1}/{targets.Count} ({t.ProviderId} #{t.KeySlotIndex + 1}) failed: {ex.Message}");
 
-                SetState("ready", "", key, translated, string.Join("\n", translated), routeLabel);
-                return;
+                    // Rotate away from failing key for future requests
+                    if (t.IsFailover && failoverKeys.Count > 1)
+                        _failoverKeyCursor = (t.KeySlotIndex + 1) % failoverKeys.Count;
+                    else if (!t.IsFailover && primaryKeys.Count > 1)
+                        _primaryKeyCursor = (t.KeySlotIndex + 1) % primaryKeys.Count;
+                }
             }
-            catch (OperationCanceledException) when (cts.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                if (myReq != Volatile.Read(ref _requestId) || cts.IsCancellationRequested) return;
-                lastError = ex;
-                Logger.Log($"TranslationService attempt {attempt + 1}/{targets.Count} ({t.ProviderId} #{t.KeySlotIndex + 1}) failed: {ex.Message}");
 
-                // Rotate away from failing key for future requests
-                if (t.IsFailover && failoverKeys.Count > 1)
-                    _failoverKeyCursor = (t.KeySlotIndex + 1) % failoverKeys.Count;
-                else if (!t.IsFailover && primaryKeys.Count > 1)
-                    _primaryKeyCursor = (t.KeySlotIndex + 1) % primaryKeys.Count;
+            if (myReq != Volatile.Read(ref _requestId)) return;
+            if (!string.Equals(BuildCurrentRequestCacheKey(out _, out _), key, StringComparison.Ordinal)) return;
+            string summary = targets.Count > 1 && lastError != null
+                ? $"All {targets.Count} keys/providers failed: {lastError.Message}"
+                : (lastError?.Message ?? "Translation failed.");
+            SetState("error", summary, "", null, "", "");
+        }
+        finally
+        {
+            if (Interlocked.CompareExchange(ref _cts, null, cts) == cts)
+            {
+                try { cts.Dispose(); } catch { }
             }
         }
-
-        if (myReq != Volatile.Read(ref _requestId)) return;
-        if (!string.Equals(BuildCurrentRequestCacheKey(out _, out _), key, StringComparison.Ordinal)) return;
-        string summary = targets.Count > 1 && lastError != null
-            ? $"All {targets.Count} keys/providers failed: {lastError.Message}"
-            : (lastError?.Message ?? "Translation failed.");
-        SetState("error", summary, "", null, "", "");
     }
 
     public static List<TranslationTarget> BuildFailoverChain(

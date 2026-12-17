@@ -390,6 +390,13 @@ public class LyricsService : INotifyPropertyChanged
             if (id == Volatile.Read(ref _requestId))
                 ApplyResult(new ApiResult { Kind = "none" }, false);
         }
+        finally
+        {
+            if (Interlocked.CompareExchange(ref _cts, null, cts) == cts)
+            {
+                try { cts.Dispose(); } catch { }
+            }
+        }
     }
 
     private static string StripDecorations(string name) => WsRe.Replace(

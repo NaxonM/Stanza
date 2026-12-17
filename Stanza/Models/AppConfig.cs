@@ -18,7 +18,6 @@ public class AppConfig
     // ── Panel chip (CompactChip.qml) ─────────────────────────────────────────
     public string progressPlacement { get; set; } = "cover"; // cover | bar
     public string raisePlayerShortcut { get; set; } = "";
-    public bool showCompactSkipButtons { get; set; } = false;
     public string compactSkipMode { get; set; } = "hover"; // hover | always | off
     public bool transparentBackground { get; set; } = false;
     public bool showAlbumCover { get; set; } = true;

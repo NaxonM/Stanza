@@ -621,29 +621,35 @@ public class ScrollRegressionTests
                 Assert.False(albumCoverSizeSlider.IsEnabled);
                 Assert.Equal(0.45, albumCoverSizeSlider.Opacity);
 
-                // OnConfigChangedLive syncs aiTargetLang, showAlbumCover, and showArtist
+                // OnConfigChangedLive syncs aiTargetLang, showAlbumCover, showArtist, and lyricsFontSize
                 App.Config.aiTranslateTargetLang = "Japanese";
                 App.Config.showAlbumCover = true;
                 App.Config.showArtist = false;
                 App.Config.clickThrough = true;
                 App.Config.chipMode = "taskbar";
+                App.Config.lyricsFontSize = 18;
                 App.Config.floatingPanelWidth = 340;
                 typeof(SettingsWindow).GetMethod("OnConfigChangedLive", flags)!.Invoke(win, null);
                 var aiTargetLang = (ComboBox)win.FindName("aiTargetLang")!;
                 var showArtist = (ToggleButton)win.FindName("showArtist")!;
                 var clickThrough = (ToggleButton)win.FindName("clickThrough")!;
                 var modeTaskbar = (RadioButton)win.FindName("modeTaskbar")!;
+                var lyricsFontSizeBox = (TextBox)win.FindName("lyricsFontSize")!;
+                var lyricsFontSizeSlider = (Slider)win.FindName("lyricsFontSizeSlider")!;
                 Assert.Equal("Japanese", aiTargetLang.Text);
                 Assert.True(showAlbumCover.IsChecked);
                 Assert.False(showArtist.IsChecked);
                 Assert.True(clickThrough.IsChecked);
                 Assert.True(modeTaskbar.IsChecked);
+                Assert.Equal("18", lyricsFontSizeBox.Text);
+                Assert.Equal(18.0, lyricsFontSizeSlider.Value);
 
-                // Editing another field must NOT clobber external toggle changes
+                // Editing another field must NOT clobber external toggle or font changes
                 var showTitle = (ToggleButton)win.FindName("showTitle")!;
                 showTitle.IsChecked = false;
                 Assert.True(App.Config.clickThrough);
                 Assert.Equal("taskbar", App.Config.chipMode);
+                Assert.Equal(18, App.Config.lyricsFontSize);
 
                 // Changing maxPanelWidth clears hover-resized floatingPanelWidth override
                 var maxPanelWidth = (TextBox)win.FindName("maxPanelWidth")!;

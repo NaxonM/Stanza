@@ -276,6 +276,7 @@ public partial class SettingsWindow : Window
                     aiChipFollow.IsChecked = App.Config.aiTranslateChipMode == "follow";
                     aiChipTranslated.IsChecked = App.Config.aiTranslateChipMode == "translated";
                 }
+                SetSlider(lyricsFontSizeSlider, lyricsFontSize, App.Config.lyricsFontSize);
                 SetSlider(popupLyricsFontSizeSlider, popupLyricsFontSize, App.Config.popupLyricsFontSize);
                 SetSlider(popupTranslationFontSizeSlider, popupTranslationFontSize, App.Config.popupTranslationFontSize);
                 if (aiTranslateEnabled != null) aiTranslateEnabled.IsChecked = App.Config.aiTranslateEnabled;
@@ -382,7 +383,7 @@ public partial class SettingsWindow : Window
         // Skip buttons
         var skipMode = c.compactSkipMode is "always" or "off" or "hover"
             ? c.compactSkipMode
-            : (c.showCompactSkipButtons ? "hover" : "hover");
+            : "hover";
         if (skipMode == "always")
             skipAlways.IsChecked = true;
         else if (skipMode == "off")
@@ -910,7 +911,6 @@ public partial class SettingsWindow : Window
         c.compactSkipMode = skipAlways.IsChecked == true ? "always"
             : skipOff.IsChecked == true ? "off"
             : "hover";
-        c.showCompactSkipButtons = c.compactSkipMode != "off";
 
         // Scroll wheel volume step
         c.volumeStep = Double(volumeStep, c.volumeStep, 1.0, 25.0);

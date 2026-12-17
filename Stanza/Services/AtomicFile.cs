@@ -24,14 +24,25 @@ public static class AtomicFile
             {
                 File.WriteAllText(tmp, text);
 
-                if (File.Exists(fullPath))
+                for (int attempt = 0; ; attempt++)
                 {
-                    var bak = fullPath + ".bak";
-                    File.Replace(tmp, fullPath, bak);
-                }
-                else
-                {
-                    File.Move(tmp, fullPath, overwrite: true);
+                    try
+                    {
+                        if (File.Exists(fullPath))
+                        {
+                            var bak = fullPath + ".bak";
+                            File.Replace(tmp, fullPath, bak);
+                        }
+                        else
+                        {
+                            File.Move(tmp, fullPath, overwrite: true);
+                        }
+                        break;
+                    }
+                    catch (Exception ex) when (attempt < 5 && ex is IOException or UnauthorizedAccessException)
+                    {
+                        Thread.Sleep(15);
+                    }
                 }
             }
             finally
