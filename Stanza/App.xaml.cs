@@ -373,12 +373,15 @@ public partial class App : Application
         }
     }
 
+    public static string BuildLyricsDebounceKey(string track, string artist, string album, bool ready, double lengthSec) =>
+        $"{track}|{artist}|{album}|{ready}|{LyricsService.DurationSeconds(lengthSec)}";
+
     // SMTC sources re-raise metadata for the same song; only restart the pipeline
     // when the lookup tuple actually changed, or in-flight fetches get orphaned.
     private void RequestLyricsDebounced()
     {
         var m = MediaService.Instance;
-        var key = $"{m.Track}|{m.Artist}|{m.Album}|{m.Ready}";
+        var key = BuildLyricsDebounceKey(m.Track, m.Artist, m.Album, m.Ready, m.Length);
         if (key == _lastLyricsKey) return;
         _lastLyricsKey = key;
         _lyricsDebounce.Stop();

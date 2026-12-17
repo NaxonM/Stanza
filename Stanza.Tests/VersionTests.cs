@@ -65,4 +65,17 @@ public class VersionTests
         var res = await UpdateService.Instance.CheckForUpdatesAsync(cts.Token);
         Assert.Same(before, res);
     }
+
+    [Theory]
+    [InlineData("https://github.com/NaxonM/Stanza/releases/tag/v1.2.0", true)]
+    [InlineData("https://api.github.com/repos/NaxonM/Stanza", true)]
+    [InlineData("http://github.com/NaxonM/Stanza/releases", false)]
+    [InlineData("file:///C:/Windows/System32/calc.exe", false)]
+    [InlineData("ms-msdt:/id", false)]
+    [InlineData("https://evil.com/github.com", false)]
+    [InlineData("", false)]
+    public void UpdateService_IsSafeExternalReleaseUrl_AllowsOnlyHttpsGitHub(string url, bool expected)
+    {
+        Assert.Equal(expected, UpdateService.IsSafeExternalReleaseUrl(url));
+    }
 }

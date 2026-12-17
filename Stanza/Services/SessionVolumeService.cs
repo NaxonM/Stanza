@@ -115,13 +115,17 @@ public class SessionVolumeService
         [PreserveSig] int GetMute(out bool mute);
     }
 
+    public const int AudioSessionStateInactive = 0;
+    public const int AudioSessionStateActive = 1;
+    public const int AudioSessionStateExpired = 2;
+
     public sealed class AudioSessionInfo
     {
         public uint Pid;
         public string ProcessName;
         public float Volume;
         public bool Muted;
-        public int State; // 0 active, 1 inactive, 2 expired
+        public int State; // 0 inactive, 1 active, 2 expired
         public ISimpleAudioVolume Vol;
     }
 
@@ -332,17 +336,31 @@ public class SessionVolumeService
         }
     }
 
+    public static AudioSessionInfo SelectPreferredSession(IEnumerable<AudioSessionInfo> sessions, string processName)
+    {
+        if (sessions == null || string.IsNullOrEmpty(processName))
+            return null;
+
+        var matches = sessions
+            .Where(s => s != null
+                        && string.Equals(s.ProcessName, processName, StringComparison.OrdinalIgnoreCase)
+                        && s.State != AudioSessionStateExpired)
+            .ToList();
+        if (matches.Count == 0)
+            return null;
+
+        return matches.FirstOrDefault(s => s.State == AudioSessionStateActive) ?? matches[0];
+    }
+
     public (bool canControl, double volume, bool muted) GetState(string processName)
     {
         if (string.IsNullOrEmpty(processName))
             return (false, 0, false);
 
-        var sessions = GetCachedSessions();
-        var matches = sessions.Where(s => string.Equals(s.ProcessName, processName, StringComparison.OrdinalIgnoreCase) && s.State != 2).ToList();
-        if (matches.Count == 0)
+        var active = SelectPreferredSession(GetCachedSessions(), processName);
+        if (active == null)
             return (false, 0, false);
 
-        var active = matches.FirstOrDefault(s => s.State == 0) ?? matches[0];
         return (true, active.Muted ? 0 : active.Volume, active.Muted);
     }
 
@@ -437,7 +455,7 @@ public class SessionVolumeService
 
     private static string ResolvePidProcessName(uint pid, string instId, int state)
     {
-        if (state == 2) return "";
+        if (state == AudioSessionStateExpired) return "";
         var now = DateTime.UtcNow;
         if (TryGetCachedPidName(pid, instId, now, liveStartTimeTicks: null, out var cached))
             return cached;
@@ -690,7 +708,7 @@ public class SessionVolumeService
         {
             foreach (var s in allSessions)
             {
-                if (!string.Equals(s.ProcessName, processName, StringComparison.OrdinalIgnoreCase) || s.State == 2)
+                if (!string.Equals(s.ProcessName, processName, StringComparison.OrdinalIgnoreCase) || s.State == AudioSessionStateExpired)
                     continue;
                 try
                 {
@@ -737,7 +755,7 @@ public class SessionVolumeService
             volumeBeforeMute[processName] = currentVolume;
             foreach (var s in sessions)
             {
-                if (!string.Equals(s.ProcessName, processName, StringComparison.OrdinalIgnoreCase) || s.State == 2)
+                if (!string.Equals(s.ProcessName, processName, StringComparison.OrdinalIgnoreCase) || s.State == AudioSessionStateExpired)
                     continue;
                 try
                 {
@@ -752,7 +770,7 @@ public class SessionVolumeService
             volumeBeforeMute.Remove(processName);
             foreach (var s in sessions)
             {
-                if (!string.Equals(s.ProcessName, processName, StringComparison.OrdinalIgnoreCase) || s.State == 2)
+                if (!string.Equals(s.ProcessName, processName, StringComparison.OrdinalIgnoreCase) || s.State == AudioSessionStateExpired)
                     continue;
                 try
                 {

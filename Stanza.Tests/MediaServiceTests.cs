@@ -472,4 +472,33 @@ public class MediaServiceTests
         int idx = MediaService.SelectConfiguredSessionIndex(candidates, "any", "", "OlderPlayer");
         Assert.Equal(1, idx);
     }
+
+    [Fact]
+    public void ResolveMediaSnapshot_WhenTransientFetchFailsOnSameSession_PreservesExistingMetadata()
+    {
+        var preserved = MediaService.ResolveMediaSnapshot(
+            fetched: null,
+            preserveExisting: true,
+            prevTitle: "Current Song",
+            prevArtist: "Current Artist",
+            prevAlbum: "Current Album",
+            hasPrevArtwork: true);
+
+        Assert.Equal("Current Song", preserved.Title);
+        Assert.Equal("Current Artist", preserved.Artist);
+        Assert.Equal("Current Album", preserved.AlbumTitle);
+        Assert.True(preserved.HasThumbnail);
+
+        var cleared = MediaService.ResolveMediaSnapshot(
+            fetched: null,
+            preserveExisting: false,
+            prevTitle: "Old Song",
+            prevArtist: "Old Artist",
+            prevAlbum: "Old Album",
+            hasPrevArtwork: true);
+
+        Assert.Null(cleared.Title);
+        Assert.Null(cleared.Artist);
+        Assert.False(cleared.HasThumbnail);
+    }
 }

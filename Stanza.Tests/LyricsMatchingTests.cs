@@ -379,4 +379,33 @@ public class LyricsMatchingTests
         // Cleanup Song B
         service.RemoveUserLyrics(songB_Key);
     }
+
+    [Fact]
+    public void Request_WhenTrackIsAd_SetsStateToAd()
+    {
+        var service = LyricsService.Instance;
+        service.Reset();
+        try
+        {
+            service.Request("Advertisement", "Spotify", "", 30);
+            Assert.Equal("ad", service.State);
+            Assert.Null(service.SyncedLyrics);
+            Assert.Equal("", service.PlainLyrics);
+        }
+        finally
+        {
+            service.Reset();
+        }
+    }
+
+    [Fact]
+    public void BuildLyricsDebounceKey_IncludesDurationSeconds()
+    {
+        string k0 = App.BuildLyricsDebounceKey("Song", "Artist", "Album", true, 0);
+        string k215 = App.BuildLyricsDebounceKey("Song", "Artist", "Album", true, 215.2);
+        string k215b = App.BuildLyricsDebounceKey("Song", "Artist", "Album", true, 215.4);
+
+        Assert.NotEqual(k0, k215);
+        Assert.Equal(k215, k215b);
+    }
 }

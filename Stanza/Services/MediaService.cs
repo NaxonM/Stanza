@@ -775,22 +775,44 @@ public class MediaService : INotifyPropertyChanged
             CanPlay: pi.Controls?.IsPlayEnabled != false,
             CanPause: pi.Controls?.IsPauseEnabled != false);
 
-        var mediaSnap = new MediaSnapshot(
-            Title: mp?.Title,
-            Artist: mp?.Artist,
-            Subtitle: mp?.Subtitle,
-            AlbumTitle: mp?.AlbumTitle,
-            HasThumbnail: mp?.Thumbnail != null);
+        bool preserveExistingMeta = mp == null && !sessionChanged && Ready;
+        var mediaSnap = ResolveMediaSnapshot(
+            mp != null
+                ? new MediaSnapshot(mp.Title, mp.Artist, mp.Subtitle, mp.AlbumTitle, mp.Thumbnail != null)
+                : null,
+            preserveExistingMeta,
+            Track,
+            Artist,
+            Album,
+            Artwork != null);
 
         var tlData = ReadTimelineData(tl);
         ApplySessionState(w.Identity, w.Aumid, sessionChanged, pbSnap, mediaSnap, tlData, DateTime.UtcNow);
 
-        int artKey = Hash(Track, Artist, Album, w.Aumid);
-        if (artKey == 0) artKey = 1;
-        if (forceArt || (artKey != _artKey && artKey != _artLoadingKey))
+        if (!preserveExistingMeta)
         {
-            _ = SetArtworkAsync(mp?.Thumbnail, artKey, 0);
+            int artKey = Hash(Track, Artist, Album, w.Aumid);
+            if (artKey == 0) artKey = 1;
+            if (forceArt || (artKey != _artKey && artKey != _artLoadingKey))
+            {
+                _ = SetArtworkAsync(mp?.Thumbnail, artKey, 0);
+            }
         }
+    }
+
+    public static MediaSnapshot ResolveMediaSnapshot(
+        MediaSnapshot? fetched,
+        bool preserveExisting,
+        string prevTitle,
+        string prevArtist,
+        string prevAlbum,
+        bool hasPrevArtwork)
+    {
+        if (fetched.HasValue)
+            return fetched.Value;
+        if (preserveExisting)
+            return new MediaSnapshot(prevTitle, prevArtist, null, prevAlbum, hasPrevArtwork);
+        return default;
     }
 
     public void ApplySessionState(

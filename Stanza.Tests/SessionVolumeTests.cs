@@ -319,4 +319,41 @@ public class SessionVolumeTests
         Assert.Equal(0.72f, fakeVol.Level, precision: 3);
         Assert.Empty(remembered);
     }
+
+    [Fact]
+    public void SelectPreferredSession_PrefersActiveOverInactiveAndSkipsExpired()
+    {
+        var sessions = new[]
+        {
+            new SessionVolumeService.AudioSessionInfo
+            {
+                Pid = 1,
+                ProcessName = "firefox",
+                Volume = 0.20f,
+                State = SessionVolumeService.AudioSessionStateInactive,
+            },
+            new SessionVolumeService.AudioSessionInfo
+            {
+                Pid = 2,
+                ProcessName = "firefox",
+                Volume = 0.95f,
+                State = SessionVolumeService.AudioSessionStateExpired,
+            },
+            new SessionVolumeService.AudioSessionInfo
+            {
+                Pid = 3,
+                ProcessName = "firefox",
+                Volume = 0.75f,
+                State = SessionVolumeService.AudioSessionStateActive,
+            },
+        };
+
+        var chosen = SessionVolumeService.SelectPreferredSession(sessions, "firefox");
+        Assert.NotNull(chosen);
+        Assert.Equal(3u, chosen!.Pid);
+        Assert.Equal(0.75f, chosen.Volume, precision: 3);
+
+        var onlyExpired = new[] { sessions[1] };
+        Assert.Null(SessionVolumeService.SelectPreferredSession(onlyExpired, "firefox"));
+    }
 }

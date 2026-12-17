@@ -219,6 +219,9 @@ public class LyricsService : INotifyPropertyChanged
             case "instrumental":
                 SetState("instrumental", null, "");
                 break;
+            case "ad":
+                SetState("ad", null, "");
+                break;
             case "rateLimited":
                 RetryAfterSec = Math.Max(1, result.RetryAfter);
                 _blockedUntilMs = Environment.TickCount64 + RetryAfterSec * 1000L;

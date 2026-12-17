@@ -111,6 +111,14 @@ public sealed class UpdateService
         return true;
     }
 
+    public static bool IsSafeExternalReleaseUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+        return string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase)
+            || uri.Host.EndsWith(".github.com", StringComparison.OrdinalIgnoreCase);
+    }
+
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken ct = default)
     {
         UpdateCheckResult result;
@@ -135,7 +143,8 @@ public sealed class UpdateService
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
                 string tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
-                string url = root.TryGetProperty("html_url", out var u) ? u.GetString() ?? ReleasesUrl : ReleasesUrl;
+                string rawUrl = root.TryGetProperty("html_url", out var u) ? u.GetString() ?? ReleasesUrl : ReleasesUrl;
+                string url = IsSafeExternalReleaseUrl(rawUrl) ? rawUrl : ReleasesUrl;
                 string cleanVer = tag.TrimStart('v', 'V');
                 bool newer = IsNewerVersion(tag, App.VersionString);
                 result = new UpdateCheckResult(true, newer, cleanVer, url, "");
