@@ -967,14 +967,19 @@
                                 <Trigger Property="IsChecked" Value="True">
                                     <Setter TargetName="chk" Property="Visibility" Value="Visible"/>
                                 </Trigger>
-                                <Trigger Property="IsHighlighted" Value="True">
+                                <MultiTrigger>
+                                    <MultiTrigger.Conditions>
+                                        <Condition Property="IsHighlighted" Value="True"/>
+                                        <Condition Property="IsEnabled" Value="True"/>
+                                    </MultiTrigger.Conditions>
                                     <Setter TargetName="bd" Property="Background" Value="#1EFFFFFF"/>
-                                </Trigger>
+                                </MultiTrigger>
                                 <Trigger Property="IsSubmenuOpen" Value="True">
                                     <Setter TargetName="bd" Property="Background" Value="#1EFFFFFF"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter TargetName="bd" Property="Opacity" Value="0.4"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>

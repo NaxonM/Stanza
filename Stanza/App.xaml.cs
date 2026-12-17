@@ -45,6 +45,9 @@ public partial class App : Application
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
     private static Mutex _singleInstanceMutex;
     private static EventWaitHandle _signalPopupEvent;
     private static EventWaitHandle _signalSettingsEvent;
@@ -53,13 +56,8 @@ public partial class App : Application
 
     private IntPtr _trayIconHandle = IntPtr.Zero;
     private Forms.NotifyIcon _tray;
-    private Forms.ToolStripMenuItem _miArt;
-    private Forms.ToolStripMenuItem _miArtist;
-    private Forms.ToolStripMenuItem _miAlwaysOnTop;
-    private Forms.ToolStripMenuItem _miTransparent;
-    private Forms.ToolStripMenuItem _miClickThrough;
-    private Forms.ToolStripMenuItem _miAutostart;
-    private Forms.ToolStripMenuItem _miTrayPlay;
+    private System.Windows.Controls.ContextMenu _trayContextMenu;
+    private Window _trayMenuHost;
     private ChipWindow _chip;
     private PopupWindow _popup;
     private SettingsWindow _settings;
@@ -453,149 +451,74 @@ public partial class App : Application
             Text = Strings.AppName,
             Visible = true,
         };
-        var menu = new Forms.ContextMenuStrip
+        EnsureTrayMenu();
+        _tray.MouseUp += (_, e) =>
         {
-            Renderer = new DarkTrayRenderer(),
-            ShowImageMargin = true,
-            ShowCheckMargin = false,
-            BackColor = SD.Color.FromArgb(0x16, 0x18, 0x21),
-            ForeColor = SD.Color.FromArgb(0xE9, 0xEA, 0xF0),
-            Font = new SD.Font("Segoe UI", 9.5f),
-            Padding = new Forms.Padding(4),
+            if (e.Button == Forms.MouseButtons.Right)
+                Dispatcher.BeginInvoke(ShowTrayContextMenu);
         };
-        _miTrayPlay = new Forms.ToolStripMenuItem(Strings.Play, null, (_, _) => MediaService.Instance.TogglePlayback());
-        var miOpen = new Forms.ToolStripMenuItem(Strings.TrayOpenPopup, null, (_, _) => OpenPopup());
-        var miRaise = new Forms.ToolStripMenuItem(Strings.TrayRaisePlayer, null, (_, _) => MediaService.Instance.Raise());
-        menu.Items.Add(_miTrayPlay);
-        menu.Items.Add(miOpen);
-        menu.Items.Add(miRaise);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        _miArt = new Forms.ToolStripMenuItem(Strings.ShowAlbumArt) { Checked = Config.showAlbumCover };
-        _miArt.Click += (_, _) =>
-        {
-            Config.showAlbumCover = _miArt.Checked = !Config.showAlbumCover;
-            Config.Save();
-            ConfigChangedReload();
-        };
-        _miArtist = new Forms.ToolStripMenuItem(Strings.ShowArtistName) { Checked = Config.showArtist };
-        _miArtist.Click += (_, _) =>
-        {
-            Config.showArtist = _miArtist.Checked = !Config.showArtist;
-            Config.Save();
-            ConfigChangedReload();
-        };
-        _miTransparent = new Forms.ToolStripMenuItem("Transparent chip") { Checked = Config.transparentBackground };
-        _miTransparent.Click += (_, _) =>
-        {
-            Config.transparentBackground = _miTransparent.Checked = !Config.transparentBackground;
-            Config.Save();
-            ConfigChangedReload();
-        };
-        _miAlwaysOnTop = new Forms.ToolStripMenuItem("Always on top") { Checked = Config.alwaysOnTop };
-        _miAlwaysOnTop.Click += (_, _) =>
-        {
-            Config.alwaysOnTop = _miAlwaysOnTop.Checked = !Config.alwaysOnTop;
-            Config.Save();
-            ConfigChangedReload();
-        };
-        _miClickThrough = new Forms.ToolStripMenuItem("Click-through") { Checked = Config.clickThrough };
-        _miClickThrough.Click += (_, _) =>
-        {
-            Config.clickThrough = _miClickThrough.Checked = !Config.clickThrough;
-            EnforceClickThroughTrayGuard(Config);
-            Config.Save();
-            ConfigChangedReload();
-        };
-        _miAutostart = new Forms.ToolStripMenuItem(Strings.Autostart) { Checked = Config.autostart };
-        _miAutostart.Click += (_, _) =>
-        {
-            Config.autostart = _miAutostart.Checked = !Config.autostart;
-            Config.Save();
-            ConfigChangedReload();
-        };
-        menu.Items.Add(_miArt);
-        menu.Items.Add(_miArtist);
-        menu.Items.Add(_miTransparent);
-        menu.Items.Add(_miAlwaysOnTop);
-        menu.Items.Add(_miClickThrough);
-        menu.Items.Add(_miAutostart);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(Strings.ResetPosition, null, (_, _) => ResetChipPosition());
-        menu.Items.Add(Strings.TraySettings, null, (_, _) => ShowSettings());
-        menu.Items.Add(Strings.TrayExit, null, (_, _) => ExitApp());
-        foreach (Forms.ToolStripItem item in menu.Items)
-        {
-            if (item is Forms.ToolStripMenuItem mi)
-                mi.Padding = new Forms.Padding(4, 5, 12, 5);
-        }
-        menu.Opening += (_, _) =>
-        {
-            var m = MediaService.Instance;
-            _miTrayPlay.Text = m.Playing ? Strings.Pause : Strings.Play;
-            _miTrayPlay.Enabled = m.Ready;
-            miRaise.Enabled = m.CanRaise;
-            _miArt.Checked = Config.showAlbumCover;
-            _miArtist.Checked = Config.showArtist;
-            _miTransparent.Checked = Config.transparentBackground;
-            _miAlwaysOnTop.Checked = Config.alwaysOnTop;
-            _miAlwaysOnTop.Enabled = Config.chipMode != "taskbar";
-            _miClickThrough.Checked = Config.clickThrough;
-            _miClickThrough.Enabled = Config.chipMode != "taskbar";
-            _miAutostart.Checked = Config.autostart;
-        };
-        _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => OpenPopup();
     }
 
-    private sealed class DarkTrayColorTable : Forms.ProfessionalColorTable
+    private void EnsureTrayMenu()
     {
-        private static readonly SD.Color Bg = SD.Color.FromArgb(0x16, 0x18, 0x21);
-        private static readonly SD.Color Hover = SD.Color.FromArgb(0x28, 0x2C, 0x3A);
-        private static readonly SD.Color BorderCol = SD.Color.FromArgb(0x2E, 0x32, 0x42);
-        private static readonly SD.Color Sep = SD.Color.FromArgb(0x24, 0x28, 0x36);
-
-        public override SD.Color ToolStripDropDownBackground => Bg;
-        public override SD.Color ImageMarginGradientBegin => Bg;
-        public override SD.Color ImageMarginGradientMiddle => Bg;
-        public override SD.Color ImageMarginGradientEnd => Bg;
-        public override SD.Color MenuBorder => BorderCol;
-        public override SD.Color MenuItemBorder => Hover;
-        public override SD.Color MenuItemSelected => Hover;
-        public override SD.Color SeparatorDark => Sep;
-        public override SD.Color SeparatorLight => Sep;
+        if (_trayMenuHost == null)
+        {
+            _trayMenuHost = new Window
+            {
+                Width = 1,
+                Height = 1,
+                WindowStyle = WindowStyle.None,
+                AllowsTransparency = true,
+                Background = Brushes.Transparent,
+                ShowInTaskbar = false,
+                Topmost = true,
+                ShowActivated = true,
+                Opacity = 0.01,
+            };
+            _trayMenuHost.Deactivated += (_, _) =>
+            {
+                if (_trayContextMenu != null && _trayContextMenu.IsOpen)
+                    _trayContextMenu.IsOpen = false;
+            };
+        }
+        if (_trayContextMenu == null)
+        {
+            _trayContextMenu = AppContextMenu.Create(ResetChipPosition);
+            _trayContextMenu.Closed += (_, _) => _trayMenuHost?.Hide();
+        }
     }
 
-    private sealed class DarkTrayRenderer : Forms.ToolStripProfessionalRenderer
+    private void ShowTrayContextMenu()
     {
-        public DarkTrayRenderer() : base(new DarkTrayColorTable()) => RoundedEdges = true;
-
-        protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
+        EnsureTrayMenu();
+        if (_trayContextMenu.IsOpen)
         {
-            e.TextColor = e.Item.Enabled
-                ? SD.Color.FromArgb(0xE9, 0xEA, 0xF0)
-                : SD.Color.FromArgb(0x6E, 0x74, 0x88);
-            base.OnRenderItemText(e);
+            _trayContextMenu.IsOpen = false;
+            return;
         }
 
-        protected override void OnRenderItemCheck(Forms.ToolStripItemImageRenderEventArgs e)
+        var pt = Forms.Control.MousePosition;
+        double scale = _chip != null ? VisualTreeHelper.GetDpi(_chip).DpiScaleX : 1.0;
+        _trayMenuHost.Left = pt.X / Math.Max(0.5, scale);
+        _trayMenuHost.Top = pt.Y / Math.Max(0.5, scale);
+        if (!_trayMenuHost.IsVisible)
+            _trayMenuHost.Show();
+
+        if (PresentationSource.FromVisual(_trayMenuHost)?.CompositionTarget is { } ct)
         {
-            e.Graphics.SmoothingMode = SD2D.SmoothingMode.AntiAlias;
-            var r = e.ImageRectangle;
-            using var pen = new SD.Pen(SD.Color.FromArgb(0x4C, 0x8D, 0xFF), 1.9f)
-            {
-                StartCap = SD2D.LineCap.Round,
-                EndCap = SD2D.LineCap.Round,
-                LineJoin = SD2D.LineJoin.Round,
-            };
-            float cx = r.Left + r.Width * 0.25f;
-            float cy = r.Top + r.Height * 0.52f;
-            e.Graphics.DrawLines(pen, new[]
-            {
-                new SD.PointF(cx, cy),
-                new SD.PointF(cx + 3.5f, cy + 3.5f),
-                new SD.PointF(cx + 9.5f, cy - 4.0f),
-            });
+            var dipPt = ct.TransformFromDevice.Transform(new Point(pt.X, pt.Y));
+            _trayMenuHost.Left = dipPt.X;
+            _trayMenuHost.Top = dipPt.Y;
         }
+
+        var hwnd = new WindowInteropHelper(_trayMenuHost).Handle;
+        if (hwnd != IntPtr.Zero)
+            SetForegroundWindow(hwnd);
+
+        _trayContextMenu.PlacementTarget = _trayMenuHost;
+        _trayContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        _trayContextMenu.IsOpen = true;
     }
 
     // Loads the embedded Stanza tray icon (32x32 from app.ico), falling back to a simple glyph.
@@ -675,10 +598,6 @@ public partial class App : Application
                 if (_tray == null) CreateTray();
                 else _tray.Visible = true;
                 UpdateTrayTooltip();
-                if (_miArt != null) _miArt.Checked = Config.showAlbumCover;
-                if (_miArtist != null) _miArtist.Checked = Config.showArtist;
-                if (_miTransparent != null) _miTransparent.Checked = Config.transparentBackground;
-                if (_miAlwaysOnTop != null) _miAlwaysOnTop.Checked = Config.alwaysOnTop;
             }
             else if (_tray != null)
             {
@@ -727,6 +646,16 @@ public partial class App : Application
 
     private void DisposeTray()
     {
+        if (_trayContextMenu != null)
+        {
+            _trayContextMenu.IsOpen = false;
+            _trayContextMenu = null;
+        }
+        if (_trayMenuHost != null)
+        {
+            try { _trayMenuHost.Close(); } catch { }
+            _trayMenuHost = null;
+        }
         if (_tray != null)
         {
             _tray.Visible = false;

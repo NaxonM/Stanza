@@ -223,7 +223,7 @@
 
                     <!-- Footer: Version -->
                     <StackPanel Grid.Row="7" Margin="8,0,0,0">
-                        <TextBlock x:Name="versionText" FontSize="12" Foreground="#FF9AA0B4" Text="v1.2.1"/>
+                        <TextBlock x:Name="versionText" FontSize="12" Foreground="#FF9AA0B4" Text="v1.2.2"/>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -1484,7 +1484,7 @@
                                                    RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
                                             <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                                                 <TextBlock Text="Stanza" FontSize="16" FontWeight="SemiBold" Foreground="#FFE9EAF0"/>
-                                                <TextBlock x:Name="aboutVersionText" Text="Version 1.2.1" FontSize="12" Foreground="#FF9AA0B4" Margin="0,2,0,0"/>
+                                                <TextBlock x:Name="aboutVersionText" Text="Version 1.2.2" FontSize="12" Foreground="#FF9AA0B4" Margin="0,2,0,0"/>
                                             </StackPanel>
                                         </StackPanel>
                                         <TextBlock Style="{StaticResource HintText}" Margin="0,0,0,10"

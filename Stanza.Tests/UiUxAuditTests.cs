@@ -246,4 +246,46 @@ public class UiUxAuditTests
             }
         });
     }
+
+    [Fact]
+    public void AppContextMenu_CreatesUnifiedWpfMenu_WithSubmenusAndResetCallback()
+    {
+        RunSta(() =>
+        {
+            EnsureAppResources();
+            App.Config = new AppConfig();
+            bool resetCalled = false;
+            var menu = AppContextMenu.Create(() => resetCalled = true);
+
+            var headers = new List<string>();
+            MenuItem? windowItem = null;
+            foreach (var item in menu.Items)
+            {
+                if (item is MenuItem mi && mi.Header is string s)
+                {
+                    headers.Add(s);
+                    if (s == "Window") windowItem = mi;
+                }
+            }
+
+            Assert.Contains("Mode", headers);
+            Assert.Contains("Display", headers);
+            Assert.Contains("Window", headers);
+            Assert.Contains("Chip lyrics", headers);
+            Assert.Contains(Strings.TraySettings, headers);
+            Assert.Contains(Strings.TrayExit, headers);
+
+            Assert.NotNull(windowItem);
+            MenuItem? resetItem = null;
+            foreach (var sub in windowItem!.Items)
+            {
+                if (sub is MenuItem mi && Equals(mi.Header, Strings.ResetPosition))
+                    resetItem = mi;
+            }
+            Assert.NotNull(resetItem);
+            resetItem!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.True(resetCalled);
+            App.Config = null!;
+        });
+    }
 }
