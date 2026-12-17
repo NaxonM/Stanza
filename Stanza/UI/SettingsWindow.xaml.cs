@@ -45,9 +45,11 @@ public partial class SettingsWindow : Window
     private bool _failoverKeyDirty = false;
     private bool _closed = false;
     private bool _confirmClearMine = false;
+    private bool _confirmClearTranslations = false;
     private int _trueVal = 1;
     private readonly DispatcherTimer _saveDebounce = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly DispatcherTimer _clearMineResetTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly DispatcherTimer _clearTranslationsResetTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private DispatcherTimer _resetPlacementTimer;
     private readonly List<NumericField> _numericFields = new();
     private readonly Dictionary<TextBox, NumericField> _numericByBox = new();
@@ -130,6 +132,13 @@ public partial class SettingsWindow : Window
             _confirmClearMine = false;
             if (btnClearMine != null) btnClearMine.Content = "Clear my lyrics";
         };
+        _clearTranslationsResetTimer.Tick += (_, _) =>
+        {
+            _clearTranslationsResetTimer.Stop();
+            _confirmClearTranslations = false;
+            if (btnClearTranslations != null) btnClearTranslations.Content = "Clear AI translations";
+        };
+        StateChanged += (_, _) => UpdateMaximizeVisuals();
 
         InitNumericFields();
         LoadFromConfig();
@@ -139,7 +148,9 @@ public partial class SettingsWindow : Window
         FillLivePlayers();
         UpdateLayoutPickerState();
         UpdateFontsColorsSummary();
+        UpdateLyricsAdvancedSummary();
         UpdateConditionalStates();
+        UpdateMaximizeVisuals();
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -164,13 +175,37 @@ public partial class SettingsWindow : Window
     // ── Window Chrome & Drag ─────────────────────────────────────────────────
     private void TitleBar_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.LeftButton == MouseButtonState.Pressed)
-            DragMove();
+        if (e.LeftButton != MouseButtonState.Pressed) return;
+        if (e.ClickCount == 2)
+        {
+            ToggleMaximize();
+            return;
+        }
+        DragMove();
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
     private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void MaximizeButton_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
+
+    private void ToggleMaximize()
+        => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void UpdateMaximizeVisuals()
+    {
+        bool max = WindowState == WindowState.Maximized;
+        if (windowFrame != null)
+        {
+            windowFrame.CornerRadius = max ? new CornerRadius(0) : new CornerRadius(12);
+            windowFrame.BorderThickness = max ? new Thickness(0) : new Thickness(1);
+        }
+        if (sidebarBorder != null)
+            sidebarBorder.CornerRadius = max ? new CornerRadius(0) : new CornerRadius(12, 0, 0, 12);
+        if (maximizeGlyph != null)
+            maximizeGlyph.Text = max ? "\u2752" : "\u25A1";
+    }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -184,25 +219,170 @@ public partial class SettingsWindow : Window
         var t = (tab ?? "").Trim().ToLowerInvariant();
         switch (t)
         {
-            case "appearance": navAppearance.IsChecked = true; break;
+            case "widget":
+            case "appearance": navWidget.IsChecked = true; break;
             case "lyrics": navLyrics.IsChecked = true; break;
             case "translation": navTranslation.IsChecked = true; break;
+            case "system":
             case "behavior":
-            case "player": navPlayer.IsChecked = true; break;
-            case "data": navData.IsChecked = true; break;
-            case "about": navAbout.IsChecked = true; break;
+            case "player":
+            case "data":
+            case "about": navSystem.IsChecked = true; break;
         }
     }
 
     private void Nav_Checked(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        pageAppearance.Visibility = navAppearance.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        pageWidget.Visibility = navWidget.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         pageLyrics.Visibility = navLyrics.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         pageTranslation.Visibility = navTranslation.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        pagePlayer.Visibility = navPlayer.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        pageData.Visibility = navData.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        pageAbout.Visibility = navAbout.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        pageSystem.Visibility = navSystem.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // ── Quick Search ─────────────────────────────────────────────────────────
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        settingsSearch.Text = "";
+        settingsSearch.Focus();
+    }
+
+    private void SettingsSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading) return;
+        string q = (settingsSearch.Text ?? "").Trim();
+        bool hasQuery = q.Length > 0;
+        if (searchPlaceholder != null)
+            searchPlaceholder.Visibility = hasQuery ? Visibility.Collapsed : Visibility.Visible;
+        if (btnClearSearch != null)
+            btnClearSearch.Visibility = hasQuery ? Visibility.Visible : Visibility.Collapsed;
+
+        int wMatches = FilterPage(pageWidget, q);
+        int lMatches = FilterPage(pageLyrics, q);
+        int tMatches = FilterPage(pageTranslation, q);
+        int sMatches = FilterPage(pageSystem, q);
+
+        SetBadge(badgeWidget, hasQuery ? wMatches : 0);
+        SetBadge(badgeLyrics, hasQuery ? lMatches : 0);
+        SetBadge(badgeTranslation, hasQuery ? tMatches : 0);
+        SetBadge(badgeSystem, hasQuery ? sMatches : 0);
+
+        if (!hasQuery)
+        {
+            if (fontsColorsPanel != null) fontsColorsPanel.Visibility = Visibility.Collapsed;
+            if (lyricsAdvancedPanel != null) lyricsAdvancedPanel.Visibility = Visibility.Collapsed;
+            if (aiAdvancedPanel != null) aiAdvancedPanel.Visibility = Visibility.Collapsed;
+            UpdateConditionalStates();
+            return;
+        }
+
+        int activeMatches = navWidget.IsChecked == true ? wMatches
+            : navLyrics.IsChecked == true ? lMatches
+            : navTranslation.IsChecked == true ? tMatches
+            : sMatches;
+
+        if (activeMatches == 0)
+        {
+            if (wMatches > 0) navWidget.IsChecked = true;
+            else if (lMatches > 0) navLyrics.IsChecked = true;
+            else if (tMatches > 0) navTranslation.IsChecked = true;
+            else if (sMatches > 0) navSystem.IsChecked = true;
+        }
+    }
+
+    private static void SetBadge(TextBlock badge, int count)
+    {
+        if (badge == null) return;
+        badge.Text = count > 0 ? $"({count})" : "";
+        badge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static int FilterPage(DependencyObject pageRoot, string query)
+    {
+        if (pageRoot == null) return 0;
+        bool hasQuery = !string.IsNullOrEmpty(query);
+        int matches = 0;
+
+        foreach (var card in FindVisualChildren<Border>(pageRoot))
+        {
+            if (card.Style == Application.Current?.Resources["SettingsCard"] as Style ||
+                card.Name is "fontsColorsPanel" or "lyricsAdvancedPanel" or "aiAdvancedPanel" or "rowAiConfig")
+            {
+                int cardMatches = 0;
+                foreach (var row in FindVisualChildren<Grid>(card))
+                {
+                    if (row.Style != Application.Current?.Resources["SettingsRow"] as Style) continue;
+                    bool hit = !hasQuery || ContainsText(row, query);
+                    row.Visibility = hit ? Visibility.Visible : Visibility.Collapsed;
+                    if (hit && hasQuery) cardMatches++;
+                }
+                if (cardMatches > 0)
+                {
+                    card.Visibility = Visibility.Visible;
+                    matches += cardMatches;
+                }
+                else if (hasQuery && card.Name is not ("fontsColorsPanel" or "lyricsAdvancedPanel" or "aiAdvancedPanel"))
+                {
+                    bool wholeCardHit = ContainsText(card, query);
+                    card.Visibility = wholeCardHit ? Visibility.Visible : Visibility.Collapsed;
+                    if (wholeCardHit) matches++;
+                }
+                else if (hasQuery)
+                {
+                    card.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    card.Visibility = Visibility.Visible;
+                }
+            }
+        }
+
+        if (hasQuery && matches > 0 && pageRoot is FrameworkElement fe)
+        {
+            var aiBody = fe.FindName("aiBodyPanel") as UIElement;
+            if (aiBody != null) aiBody.Visibility = Visibility.Visible;
+        }
+        return matches;
+    }
+
+    private static bool ContainsText(DependencyObject root, string query)
+    {
+        foreach (var tb in FindVisualChildren<TextBlock>(root))
+        {
+            if (!string.IsNullOrWhiteSpace(tb.Text) &&
+                tb.Text.Contains(query, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root == null) yield break;
+        if (root is Panel p)
+        {
+            foreach (UIElement child in p.Children)
+            {
+                if (child is T match) yield return match;
+                foreach (var sub in FindVisualChildren<T>(child)) yield return sub;
+            }
+        }
+        else if (root is Border b && b.Child != null)
+        {
+            if (b.Child is T match) yield return match;
+            foreach (var sub in FindVisualChildren<T>(b.Child)) yield return sub;
+        }
+        else if (root is ContentControl cc && cc.Content is DependencyObject contentDep)
+        {
+            if (contentDep is T match) yield return match;
+            foreach (var sub in FindVisualChildren<T>(contentDep)) yield return sub;
+        }
+        else if (root is ScrollViewer sv && sv.Content is DependencyObject svDep)
+        {
+            if (svDep is T match) yield return match;
+            foreach (var sub in FindVisualChildren<T>(svDep)) yield return sub;
+        }
     }
 
     private void OnMediaPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -227,6 +407,7 @@ public partial class SettingsWindow : Window
         UnsubscribeEvents();
         preview.StopTimers();
         _clearMineResetTimer.Stop();
+        _clearTranslationsResetTimer.Stop();
         _resetPlacementTimer?.Stop();
         NormalizeAllNumericBoxes();
         if (_dirty || _primaryKeyDirty || _failoverKeyDirty || _saveDebounce.IsEnabled)
@@ -247,9 +428,16 @@ public partial class SettingsWindow : Window
                 if (showTitle != null) showTitle.IsChecked = App.Config.showTitle;
                 if (showArtist != null) showArtist.IsChecked = App.Config.showArtist;
                 if (showLyrics != null) showLyrics.IsChecked = App.Config.showLyrics;
-                if (showLyricsInTab != null) showLyricsInTab.IsChecked = App.Config.showLyrics;
                 if (fetchLyricsOnline != null) fetchLyricsOnline.IsChecked = App.Config.fetchLyricsOnline;
                 if (highlightCurrentLine != null) highlightCurrentLine.IsChecked = App.Config.highlightCurrentLine;
+                if (ctxLines0 != null)
+                {
+                    ctxLines0.IsChecked = App.Config.compactLyricsContextLines == 0;
+                    ctxLines1.IsChecked = App.Config.compactLyricsContextLines == 1;
+                    ctxLines2.IsChecked = App.Config.compactLyricsContextLines >= 2;
+                }
+                if (popupBlurredBackdrop != null) popupBlurredBackdrop.IsChecked = App.Config.popupBlurredBackdrop;
+                if (popupArtworkAccent != null) popupArtworkAccent.IsChecked = App.Config.popupArtworkAccent;
                 if (transparentBg != null) transparentBg.IsChecked = App.Config.transparentBackground;
                 if (taskbarBlend != null) taskbarBlend.IsChecked = App.Config.taskbarBlend;
                 if (taskbarAutoFit != null) taskbarAutoFit.IsChecked = App.Config.taskbarAutoFit;
@@ -359,10 +547,13 @@ public partial class SettingsWindow : Window
         SetSlider(titleArtistSpacingSlider, titleArtistSpacing, c.titleArtistSpacing);
 
         showLyrics.IsChecked = c.showLyrics;
-        showLyricsInTab.IsChecked = c.showLyrics;
         fetchLyricsOnline.IsChecked = c.fetchLyricsOnline;
         highlightCurrentLine.IsChecked = c.highlightCurrentLine;
-        SetSlider(contextLinesSlider, contextLines, c.compactLyricsContextLines);
+        ctxLines0.IsChecked = c.compactLyricsContextLines == 0;
+        ctxLines1.IsChecked = c.compactLyricsContextLines == 1;
+        ctxLines2.IsChecked = c.compactLyricsContextLines >= 2;
+        popupBlurredBackdrop.IsChecked = c.popupBlurredBackdrop;
+        popupArtworkAccent.IsChecked = c.popupArtworkAccent;
         SetSlider(maxLyricsWidthSlider, maxLyricsWidth, c.maxLyricsWidth);
         SelectFont(lyricsFont, c.lyricsFontFamily);
         SetSlider(lyricsFontSizeSlider, lyricsFontSize, c.lyricsFontSize);
@@ -550,7 +741,6 @@ public partial class SettingsWindow : Window
             showTitle.IsChecked = true;
             showArtist.IsChecked = true;
             showLyrics.IsChecked = true;
-            showLyricsInTab.IsChecked = true;
             orientHorizontal.IsChecked = true;
         }
         else if (layoutLyrics.IsChecked == true)
@@ -559,7 +749,6 @@ public partial class SettingsWindow : Window
             showTitle.IsChecked = false;
             showArtist.IsChecked = false;
             showLyrics.IsChecked = true;
-            showLyricsInTab.IsChecked = true;
             orientHorizontal.IsChecked = true;
         }
         else if (layoutMinimal.IsChecked == true)
@@ -568,7 +757,6 @@ public partial class SettingsWindow : Window
             showTitle.IsChecked = false;
             showArtist.IsChecked = false;
             showLyrics.IsChecked = true;
-            showLyricsInTab.IsChecked = true;
             orientHorizontal.IsChecked = true;
         }
         else if (layoutKaraoke.IsChecked == true)
@@ -577,9 +765,8 @@ public partial class SettingsWindow : Window
             modeFloating.IsChecked = true;
             showAlbumCover.IsChecked = true;
             showTitle.IsChecked = true;
-            showArtist.IsChecked = true;
+            showArtist.IsChecked = false;
             showLyrics.IsChecked = true;
-            showLyricsInTab.IsChecked = true;
         }
 
         _syncing = false;
@@ -614,12 +801,20 @@ public partial class SettingsWindow : Window
         }
     }
 
-    // ── Fonts & Colors drawer ────────────────────────────────────────────────
+    // ── Fonts & Colors / Lyrics Advanced drawers ────────────────────────────
     private void ToggleFontsColors_Click(object sender, RoutedEventArgs e)
     {
         fontsColorsPanel.Visibility = fontsColorsPanel.Visibility == Visibility.Visible
             ? Visibility.Collapsed
             : Visibility.Visible;
+    }
+
+    private void ToggleLyricsAdvanced_Click(object sender, RoutedEventArgs e)
+    {
+        lyricsAdvancedPanel.Visibility = lyricsAdvancedPanel.Visibility == Visibility.Visible
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        UpdateLyricsAdvancedSummary();
     }
 
     private void ToggleAiAdvanced_Click(object sender, RoutedEventArgs e)
@@ -639,6 +834,16 @@ public partial class SettingsWindow : Window
         fontsColorsSummary.Text = $"{font} · {tSize} / {aSize} ›";
     }
 
+    private void UpdateLyricsAdvancedSummary()
+    {
+        if (lyricsAdvancedSummary == null) return;
+        string font = string.IsNullOrWhiteSpace(lyricsFont?.Text) ? "Segoe UI" : lyricsFont.Text.Trim();
+        string cSize = string.IsNullOrWhiteSpace(lyricsFontSize?.Text) ? "12" : lyricsFontSize.Text.Trim();
+        string pSize = string.IsNullOrWhiteSpace(popupLyricsFontSize?.Text) ? "14" : popupLyricsFontSize.Text.Trim();
+        string arrow = lyricsAdvancedPanel?.Visibility == Visibility.Visible ? "▾" : "›";
+        lyricsAdvancedSummary.Text = $"{font} · {cSize} / {pSize} pt {arrow}";
+    }
+
     private void InitNumericFields()
     {
         _numericFields.Clear();
@@ -649,7 +854,6 @@ public partial class SettingsWindow : Window
             new(artistFontSize, artistFontSizeSlider, 12, 8, 72, false, c => c.artistFontSize),
             new(maxPanelWidth, maxPanelWidthSlider, 180, 80, 600, false, c => c.maxPanelWidth),
             new(titleArtistSpacing, titleArtistSpacingSlider, 2, 0, 20, false, c => c.titleArtistSpacing),
-            new(contextLines, contextLinesSlider, 1, 0, 2, false, c => c.compactLyricsContextLines),
             new(maxLyricsWidth, maxLyricsWidthSlider, 200, 60, 600, false, c => c.maxLyricsWidth),
             new(lyricsFontSize, lyricsFontSizeSlider, 12, 8, 72, false, c => c.lyricsFontSize),
             new(popupLyricsFontSize, popupLyricsFontSizeSlider, 14, 8, 72, false, c => c.popupLyricsFontSize),
@@ -788,13 +992,6 @@ public partial class SettingsWindow : Window
     private void Changed(object sender, RoutedEventArgs e)
     {
         if (_loading || _syncing) return;
-
-        // Synchronize dual controls
-        if (sender == showLyrics && showLyricsInTab.IsChecked != showLyrics.IsChecked)
-            showLyricsInTab.IsChecked = showLyrics.IsChecked;
-        else if (sender == showLyricsInTab && showLyrics.IsChecked != showLyricsInTab.IsChecked)
-            showLyrics.IsChecked = showLyricsInTab.IsChecked;
-
         ChangedCore();
     }
 
@@ -886,7 +1083,10 @@ public partial class SettingsWindow : Window
         c.showLyrics = showLyrics.IsChecked == true;
         c.fetchLyricsOnline = fetchLyricsOnline.IsChecked == true;
         c.highlightCurrentLine = highlightCurrentLine.IsChecked == true;
-        c.compactLyricsContextLines = Int(contextLines, c.compactLyricsContextLines, 0, 2);
+        c.compactLyricsContextLines = ctxLines2.IsChecked == true ? 2
+            : ctxLines0.IsChecked == true ? 0 : 1;
+        c.popupBlurredBackdrop = popupBlurredBackdrop.IsChecked == true;
+        c.popupArtworkAccent = popupArtworkAccent.IsChecked == true;
         int nextLyricsW = Int(maxLyricsWidth, c.maxLyricsWidth, 60, 600);
         if (nextLyricsW != c.maxLyricsWidth)
             c.floatingLyricsWidth = null;
@@ -925,6 +1125,12 @@ public partial class SettingsWindow : Window
         c.hideInFullscreen = hideFullscreen.IsChecked == true;
         c.alwaysOnTop = alwaysOnTop.IsChecked == true;
         c.clickThrough = clickThrough.IsChecked == true;
+        if (c.clickThrough && c.chipMode != "taskbar")
+        {
+            _syncing = true;
+            showTrayIcon.IsChecked = true;
+            _syncing = false;
+        }
         c.embedTaskbar = embedTaskbar.IsChecked == true;
         c.taskbarAutoFit = taskbarAutoFit.IsChecked == true;
 
@@ -966,6 +1172,7 @@ public partial class SettingsWindow : Window
 
         UpdateLayoutPickerState();
         UpdateFontsColorsSummary();
+        UpdateLyricsAdvancedSummary();
         UpdateConditionalStates();
         preview.ApplyConfig();
 
@@ -989,25 +1196,22 @@ public partial class SettingsWindow : Window
         }
 
         bool isTaskbar = modeTaskbar?.IsChecked == true;
-        if (rowTaskbarAlign != null)
+        if (taskbarOptionsPanel != null)
+            taskbarOptionsPanel.Visibility = isTaskbar ? Visibility.Visible : Visibility.Collapsed;
+        if (floatingOptionsPanel != null)
+            floatingOptionsPanel.Visibility = !isTaskbar ? Visibility.Visible : Visibility.Collapsed;
+
+        bool trayLocked = !isTaskbar && clickThrough?.IsChecked == true;
+        if (showTrayIcon != null)
         {
-            rowTaskbarAlign.IsEnabled = isTaskbar;
-            rowTaskbarAlign.Opacity = isTaskbar ? 1.0 : 0.45;
+            showTrayIcon.IsEnabled = !trayLocked;
+            showTrayIcon.Opacity = trayLocked ? 0.6 : 1.0;
         }
-        if (rowTaskbarBlend != null)
+        if (trayIconDesc != null)
         {
-            rowTaskbarBlend.IsEnabled = isTaskbar;
-            rowTaskbarBlend.Opacity = isTaskbar ? 1.0 : 0.45;
-        }
-        if (rowAlwaysOnTop != null)
-        {
-            rowAlwaysOnTop.IsEnabled = !isTaskbar;
-            rowAlwaysOnTop.Opacity = !isTaskbar ? 1.0 : 0.45;
-        }
-        if (rowClickThrough != null)
-        {
-            rowClickThrough.IsEnabled = !isTaskbar;
-            rowClickThrough.Opacity = !isTaskbar ? 1.0 : 0.45;
+            trayIconDesc.Text = trayLocked
+                ? "Required while Click-through is enabled so you can still access settings"
+                : "Show Stanza icon in the Windows notification area";
         }
 
         if (titleColorSwatch != null && customTitleColor != null)
@@ -1018,9 +1222,10 @@ public partial class SettingsWindow : Window
             lyricsColorSwatch.Opacity = customLyricsColor.IsChecked == true ? 1.0 : 0.45;
 
         bool aiOn = aiTranslateEnabled?.IsChecked == true;
-        if (rowAiAuto != null) rowAiAuto.Opacity = aiOn ? 1.0 : 0.55;
-        if (rowAiDisplay != null) rowAiDisplay.Opacity = aiOn ? 1.0 : 0.55;
-        if (rowAiChipDisplay != null) rowAiChipDisplay.Opacity = aiOn ? 1.0 : 0.55;
+        if (aiDisabledHint != null)
+            aiDisabledHint.Visibility = aiOn ? Visibility.Collapsed : Visibility.Visible;
+        if (aiBodyPanel != null)
+            aiBodyPanel.Visibility = aiOn ? Visibility.Visible : Visibility.Collapsed;
         if (aiFailoverPanel != null && aiFailoverEnabled != null)
             aiFailoverPanel.Visibility = aiFailoverEnabled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -1184,8 +1389,20 @@ public partial class SettingsWindow : Window
 
     private void ClearTranslations_Click(object sender, RoutedEventArgs e)
     {
+        if (!_confirmClearTranslations)
+        {
+            _confirmClearTranslations = true;
+            btnClearTranslations.Content = "Click again to confirm";
+            _clearTranslationsResetTimer.Stop();
+            _clearTranslationsResetTimer.Start();
+            return;
+        }
+        _clearTranslationsResetTimer.Stop();
+        _confirmClearTranslations = false;
         TranslationService.Instance.ClearCache();
         RefreshCacheCounts();
+        btnClearTranslations.Content = "Cleared";
+        _clearTranslationsResetTimer.Start();
     }
 
     private void FlushSave()
@@ -1209,13 +1426,13 @@ public partial class SettingsWindow : Window
     }
 
     // ── Color Pickers ────────────────────────────────────────────────────────
-    private void TitleColor_Click(object sender, MouseButtonEventArgs e)
+    private void TitleColor_Click(object sender, RoutedEventArgs e)
         => PickColor(App.Config.titleTextColor, hex => { App.Config.titleTextColor = hex; RefreshSwatches(); ChangedCore(); });
 
-    private void ArtistColor_Click(object sender, MouseButtonEventArgs e)
+    private void ArtistColor_Click(object sender, RoutedEventArgs e)
         => PickColor(App.Config.artistTextColor, hex => { App.Config.artistTextColor = hex; RefreshSwatches(); ChangedCore(); });
 
-    private void LyricsColor_Click(object sender, MouseButtonEventArgs e)
+    private void LyricsColor_Click(object sender, RoutedEventArgs e)
         => PickColor(App.Config.lyricsTextColor, hex => { App.Config.lyricsTextColor = hex; RefreshSwatches(); ChangedCore(); });
 
     private void PickColor(string current, Action<string> apply)

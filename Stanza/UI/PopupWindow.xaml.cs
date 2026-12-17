@@ -39,8 +39,8 @@ public partial class PopupWindow : Window
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
-    private Color _accent = (Color)ColorConverter.ConvertFromString("#5BB4C6");
-    private Color _accentText = (Color)ColorConverter.ConvertFromString("#0D1A1E");
+    private Color _accent = (Color)ColorConverter.ConvertFromString("#4C8DFF");
+    private Color _accentText = Colors.White;
     private bool _seekDragging;
     private bool _volumeDragging;
     private readonly List<TextBlock> _lyricBlocks = new();
@@ -53,6 +53,7 @@ public partial class PopupWindow : Window
     private readonly DispatcherTimer _resizeSaveDebounce;
     private bool _allowResizePersist;
     private bool _pinned;
+    private bool _manuallyPositioned;
     private bool _lyricsCollapsed;
     private bool _userScrolledAway;
     private bool _suppressVolumeSync;
@@ -85,6 +86,13 @@ public partial class PopupWindow : Window
             double h = backdropLayer.ActualHeight;
             if (w > 0 && h > 0)
                 backdropLayer.Clip = new RectangleGeometry(new Rect(0, 0, w, h), 11, 11);
+        };
+        bigArtClipHost.SizeChanged += (_, _) =>
+        {
+            double w = bigArtClipHost.ActualWidth;
+            double h = bigArtClipHost.ActualHeight;
+            if (w > 0 && h > 0)
+                bigArtClipHost.Clip = new RectangleGeometry(new Rect(0, 0, w, h), 7, 7);
         };
 
         seekSlider.KeyUp += SeekSlider_KeyUp;
@@ -188,6 +196,7 @@ public partial class PopupWindow : Window
                 CloseAllPopovers();
                 if (editor.IsVisible) EditorClose();
                 _allowResizePersist = false;
+                _manuallyPositioned = false;
                 _seekDragging = false;
                 _volumeDragging = false;
                 ResetManualScroll();
@@ -213,6 +222,11 @@ public partial class PopupWindow : Window
                 if (HasOpenPopover()) { CloseAllPopovers(); e.Handled = true; }
                 else if (editor.IsVisible) { EditorClose(); e.Handled = true; }
                 else Hide();
+            }
+            else if (e.Key == Key.Space && !editor.IsVisible && Keyboard.FocusedElement is not (TextBox or PasswordBox or Button))
+            {
+                MediaService.Instance.TogglePlayback();
+                e.Handled = true;
             }
             else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
             {
@@ -300,12 +314,40 @@ public partial class PopupWindow : Window
     }
 
     public bool IsPinned => _pinned;
+    public bool IsManuallyPositioned => _manuallyPositioned;
     public bool IsLyricsCollapsed => _lyricsCollapsed;
 
     public void SetPinned(bool pinned)
     {
         _pinned = pinned;
+        if (!pinned) _manuallyPositioned = false;
         RefreshPinVisual();
+    }
+
+    public static bool ShouldAllowHeaderDrag(DependencyObject originalSource, DependencyObject bigArtElement)
+    {
+        var cur = originalSource;
+        while (cur != null)
+        {
+            if (ReferenceEquals(cur, bigArtElement) || cur is Button)
+                return false;
+            DependencyObject next = null;
+            try { next = VisualTreeHelper.GetParent(cur); } catch { }
+            cur = next ?? LogicalTreeHelper.GetParent(cur);
+        }
+        return true;
+    }
+
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed) return;
+        if (!ShouldAllowHeaderDrag(e.OriginalSource as DependencyObject, bigArt)) return;
+        try
+        {
+            DragMove();
+            if (_pinned) _manuallyPositioned = true;
+        }
+        catch { }
     }
 
     private void PinPopup_Click(object sender, RoutedEventArgs e)
@@ -515,6 +557,7 @@ public partial class PopupWindow : Window
 
     private void PositionNear(Window anchor)
     {
+        if (_pinned && _manuallyPositioned) return;
         var wa = ScreenHelper.GetWorkingAreaDip(anchor);
         double w = !double.IsNaN(Width) && Width > 10 ? Width : (ActualWidth > 10 ? ActualWidth : DefaultPopupWidth);
         double h = !double.IsNaN(Height) && Height > 10 ? Height : (ActualHeight > 10 ? ActualHeight : DefaultPopupHeight);
@@ -855,6 +898,16 @@ public partial class PopupWindow : Window
         ApplyTranslationToPopup();
     }
 
+    private void RetryTranslation_Click(object sender, RoutedEventArgs e)
+    {
+        _ = TranslationService.Instance.TranslateCurrentAsync(force: true);
+    }
+
+    private void OpenTranslationSettings_Click(object sender, RoutedEventArgs e)
+    {
+        App.Instance?.ShowSettings("translation");
+    }
+
     private void MoreSettings_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();
@@ -1073,6 +1126,22 @@ public partial class PopupWindow : Window
         string mode = (c?.aiTranslateEnabled == true) ? (c.aiTranslateDisplayMode ?? "bilingual") : "original";
         bool active = c?.aiTranslateEnabled == true && mode != "original";
         bool translationReady = ts.MatchesCurrentLyrics();
+
+        bool showToolbar = ls.State is "synced" or "unsynced";
+        if (modePillGroup != null)
+            modePillGroup.Visibility = showToolbar ? Visibility.Visible : Visibility.Collapsed;
+
+        if (translationErrorBanner != null)
+        {
+            bool showErr = showToolbar && active && ts.State == "error";
+            translationErrorBanner.Visibility = showErr ? Visibility.Visible : Visibility.Collapsed;
+            if (showErr && translationErrorText != null)
+            {
+                string msg = string.IsNullOrWhiteSpace(ts.ErrorMessage) ? "Translation failed" : ts.ErrorMessage.Trim();
+                translationErrorText.Text = msg;
+                translationErrorText.ToolTip = msg;
+            }
+        }
 
         StyleModePill(btnModeOrig, mode == "original");
         StyleModePill(btnModeBoth, mode != "original" && mode != "translated");

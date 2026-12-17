@@ -19,11 +19,13 @@
         <Style x:Key="TransportIconButton" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Focusable" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="16">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent" BorderThickness="1.5" CornerRadius="16">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -32,6 +34,9 @@
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="#2EFFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#FF6B9BFF"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.35"/>
@@ -42,25 +47,30 @@
             </Setter>
         </Style>
 
-        <!-- segmented display mode pill (Orig / Both / Trans) -->
+        <!-- segmented display mode pill (Orig / Bilingual / Trans) -->
         <Style x:Key="ModePillButton" TargetType="Button">
             <Setter Property="Height" Value="26"/>
-            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Padding" Value="9,0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="#CCFFFFFF"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Focusable" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent" BorderThickness="1"
                                 CornerRadius="13" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="bd" Property="Opacity" Value="0.9"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#FF6B9BFF"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -77,11 +87,13 @@
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Focusable" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent" BorderThickness="1"
                                 CornerRadius="7" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="Center"/>
@@ -92,6 +104,9 @@
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="#2EFFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#FF6B9BFF"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -198,7 +213,8 @@
                 </Grid.RowDefinitions>
 
                 <!-- 1. Header: 48x48 cover, 16px SemiBold title, 13px artist, 32x32 action icons -->
-                <Grid x:Name="headerGrid" Grid.Row="0" Margin="0,0,0,12">
+                <Grid x:Name="headerGrid" Grid.Row="0" Margin="0,0,0,12" Background="Transparent"
+                      MouseLeftButtonDown="Header_MouseLeftButtonDown">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
@@ -206,9 +222,9 @@
                     </Grid.ColumnDefinitions>
                     <Border x:Name="bigArt" Grid.Column="0" Width="48" Height="48"
                             CornerRadius="8" Background="#25343B" BorderBrush="#1FFFFFFF" BorderThickness="1"
-                            ClipToBounds="True" Margin="0,0,12,0" Cursor="Hand"
+                            Margin="0,0,12,0" Cursor="Hand"
                             MouseLeftButtonDown="BigArt_Click" ToolTip="Open player window">
-                        <Grid>
+                        <Grid x:Name="bigArtClipHost">
                             <Image x:Name="bigArtImg" Stretch="UniformToFill" Visibility="Collapsed"/>
                             <Viewbox x:Name="bigArtNote" Width="22" Height="22" Stretch="Uniform"
                                      HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -277,6 +293,7 @@
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
@@ -295,7 +312,7 @@
                                             Content="Orig" ToolTip="Show original lyrics"
                                             Click="ModeOrig_Click"/>
                                     <Button x:Name="btnModeBoth" Style="{StaticResource ModePillButton}"
-                                            Content="Both" ToolTip="Show original + AI translation"
+                                            Content="Bilingual" ToolTip="Show original + AI translation"
                                             Click="ModeBoth_Click" MouseRightButtonUp="ModeTrans_RightClick"/>
                                     <Border x:Name="transPillBorder" CornerRadius="13" Background="Transparent">
                                         <StackPanel Orientation="Horizontal">
@@ -346,13 +363,37 @@
                             </StackPanel>
                         </Grid>
 
+                        <!-- Inline AI translation error banner -->
+                        <Border x:Name="translationErrorBanner" Grid.Row="1" Margin="10,8,10,0"
+                                CornerRadius="8" Background="#29F87171" BorderBrush="#55F87171" BorderThickness="1"
+                                Padding="10,6" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="translationErrorText" Grid.Column="0"
+                                           Text="Translation failed" FontSize="11.5" Foreground="#FFFCA5A5"
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <Button x:Name="btnRetryTranslation" Grid.Column="1" Content="Retry"
+                                        Padding="8,2" Margin="0,0,6,0" FontSize="11" FontWeight="SemiBold"
+                                        Background="#26FFFFFF" Foreground="#FFFFFFFF" BorderThickness="0"
+                                        Cursor="Hand" Click="RetryTranslation_Click"/>
+                                <Button x:Name="btnFixTranslation" Grid.Column="2" Content="Settings"
+                                        Padding="8,2" FontSize="11" FontWeight="SemiBold"
+                                        Background="#1FFFFFFF" Foreground="#FFE9EAF0" BorderThickness="0"
+                                        Cursor="Hand" Click="OpenTranslationSettings_Click"/>
+                            </Grid>
+                        </Border>
+
                         <!-- Masked scrollable lyrics / status viewport -->
-                        <Grid x:Name="lyricsViewport" Grid.Row="1">
+                        <Grid x:Name="lyricsViewport" Grid.Row="2">
                             <Grid.OpacityMask>
                                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                     <GradientStop Color="#00000000" Offset="0.0"/>
                                     <GradientStop Color="#FF000000" Offset="0.08"/>
-                                    <GradientStop Color="#FF000000" Offset="0.88"/>
+                                    <GradientStop Color="#FF000000" Offset="0.78"/>
                                     <GradientStop Color="#00000000" Offset="1.0"/>
                                 </LinearGradientBrush>
                             </Grid.OpacityMask>
@@ -365,7 +406,7 @@
                                           TextOptions.TextRenderingMode="ClearType"
                                           TextOptions.TextHintingMode="Fixed"
                                           SnapsToDevicePixels="True" UseLayoutRounding="True">
-                                <StackPanel x:Name="lyricsList" Margin="14,36,14,44"
+                                <StackPanel x:Name="lyricsList" Margin="14,36,14,56"
                                             TextOptions.TextFormattingMode="Display"
                                             TextOptions.TextRenderingMode="ClearType"
                                             TextOptions.TextHintingMode="Fixed"
@@ -461,11 +502,13 @@
                                     <Setter Property="Foreground" Value="#E6FFFFFF"/>
                                     <Setter Property="Background" Value="#18FFFFFF"/>
                                     <Setter Property="Cursor" Value="Hand"/>
-                                    <Setter Property="Focusable" Value="False"/>
+                                    <Setter Property="Focusable" Value="True"/>
+                                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                                     <Setter Property="Template">
                                         <Setter.Value>
                                             <ControlTemplate TargetType="Button">
                                                 <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                                        BorderBrush="Transparent" BorderThickness="1"
                                                         CornerRadius="15" Padding="{TemplateBinding Padding}">
                                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                 </Border>
@@ -475,6 +518,9 @@
                                                     </Trigger>
                                                     <Trigger Property="IsPressed" Value="True">
                                                         <Setter TargetName="bd" Property="Opacity" Value="0.74"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                                        <Setter TargetName="bd" Property="BorderBrush" Value="#FF6B9BFF"/>
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -559,7 +605,7 @@
 
                                     <Button x:Name="btnEditorSave" Grid.Column="3"
                                             Style="{StaticResource EditorPillButton}"
-                                            Background="#5BB4C6" Foreground="#0D1A1E" FontWeight="Bold"
+                                            Background="#4C8DFF" Foreground="#FFFFFF" FontWeight="Bold"
                                             Content="Save" Click="EditorSave_Click"/>
                                 </Grid>
                             </Grid>
@@ -567,12 +613,12 @@
                     </Grid>
                 </Border>
 
-                <!-- 3. Seek Row: 34px elapsed | slider | 34px remaining -->
+                <!-- 3. Seek Row: elapsed | slider | remaining -->
                 <Grid x:Name="seekGrid" Grid.Row="2" Margin="0,0,0,12">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="36"/>
+                        <ColumnDefinition Width="Auto" MinWidth="36"/>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="36"/>
+                        <ColumnDefinition Width="Auto" MinWidth="36"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="timeNow" Grid.Column="0" Text="0:00" FontSize="12"
                                VerticalAlignment="Center" Foreground="#B3FFFFFF"
@@ -582,7 +628,7 @@
                             ToolTipService.ShowOnDisabled="True"
                             Focusable="True"
                             Minimum="0" Maximum="1" Tag="{StaticResource AccentFallback}"
-                            Foreground="#5BB4C6"
+                            Foreground="#4C8DFF"
                             ValueChanged="Seek_ValueChanged"/>
                     <TextBlock x:Name="timeTotal" Grid.Column="2" Text="-0:00" FontSize="12"
                                TextAlignment="Right" VerticalAlignment="Center" Foreground="#B3FFFFFF"
@@ -606,7 +652,7 @@
                                 </Viewbox>
                             </Button>
                             <Ellipse x:Name="shuffleDot" Width="3.5" Height="3.5" VerticalAlignment="Bottom"
-                                     Margin="0,0,0,4" Fill="#5BB4C6" Visibility="Collapsed" IsHitTestVisible="False"/>
+                                     Margin="0,0,0,4" Fill="#4C8DFF" Visibility="Collapsed" IsHitTestVisible="False"/>
                         </Grid>
 
                         <Button x:Name="btnPrev" Width="44" Height="44" Margin="0,0,12,0"
@@ -620,15 +666,15 @@
                         </Button>
 
                         <Button x:Name="btnPlay" Width="60" Height="60" Margin="0,0,12,0"
-                                Cursor="Hand" Click="Play_Click" Focusable="False">
+                                Cursor="Hand" Click="Play_Click" Focusable="True" FocusVisualStyle="{x:Null}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Grid>
-                                        <Ellipse x:Name="circle" Fill="#5BB4C6"/>
+                                        <Ellipse x:Name="circle" Fill="#4C8DFF" Stroke="Transparent" StrokeThickness="2"/>
                                         <Viewbox Width="24" Height="24" Stretch="Uniform"
                                                  HorizontalAlignment="Center" VerticalAlignment="Center">
                                             <Canvas Width="24" Height="24">
-                                                <Path x:Name="glyph" Fill="#0D1A1E" Data="{StaticResource IcPlay}"/>
+                                                <Path x:Name="glyph" Fill="#FFFFFFFF" Data="{StaticResource IcPlay}"/>
                                             </Canvas>
                                         </Viewbox>
                                     </Grid>
@@ -638,6 +684,9 @@
                                         </Trigger>
                                         <Trigger Property="IsPressed" Value="True">
                                             <Setter TargetName="circle" Property="Opacity" Value="0.78"/>
+                                        </Trigger>
+                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                            <Setter TargetName="circle" Property="Stroke" Value="#FFFFFFFF"/>
                                         </Trigger>
                                         <Trigger Property="IsEnabled" Value="False">
                                             <Setter TargetName="circle" Property="Opacity" Value="0.38"/>

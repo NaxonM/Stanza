@@ -142,7 +142,8 @@ public static class DarkColorDialog
                 Height = 28,
                 Margin = new Thickness(3),
                 Cursor = Cursors.Hand,
-                Focusable = false,
+                Focusable = true,
+                FocusVisualStyle = null,
                 ToolTip = h,
                 Background = TryParseBrush(h),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF)),
@@ -204,7 +205,12 @@ public static class DarkColorDialog
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
         border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
         border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-        return new ControlTemplate(typeof(Button)) { VisualTree = border };
+        var tpl = new ControlTemplate(typeof(Button)) { VisualTree = border };
+        var focusTrigger = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
+        focusTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, Brushes.White));
+        focusTrigger.Setters.Add(new Setter(Border.BorderThicknessProperty, new Thickness(2)));
+        tpl.Triggers.Add(focusTrigger);
+        return tpl;
     }
 
     public static string NormalizeHex(string raw)

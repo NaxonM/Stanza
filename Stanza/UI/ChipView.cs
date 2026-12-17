@@ -69,9 +69,12 @@ public class ChipView : Grid
     private readonly Button _btnPlayPause;
     private readonly Button _btnNext;
     private readonly Path _btnPlayPausePath = new();
+    private Path _btnPrevPath;
+    private Path _btnNextPath;
 
     // Volume HUD overlay
     private readonly Grid _volumeHud = new();
+    private readonly Path _volumeSpeakerPath = new();
     private readonly Border _volumeBarTrack = new();
     private readonly Border _volumeBarFill = new();
     private readonly TextBlock _volumeText = new();
@@ -88,7 +91,7 @@ public class ChipView : Grid
     private readonly DispatcherTimer _lyricsSyncTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
 
     // State & styling
-    private Color _accent = (Color)ColorConverter.ConvertFromString("#d1363d");
+    private Color _accent = (Color)ColorConverter.ConvertFromString("#4C8DFF");
     private IReadOnlyList<LyricLine> _lyrics;
     private int _renderedIndex = -1;
     private int _lastAnimatedIndex = -1;
@@ -102,8 +105,8 @@ public class ChipView : Grid
     private FontFamily _artistFontFamily = new("Segoe UI");
     private FontFamily _lyricsFontFamily = new("Segoe UI");
     private Brush _titleBrush = Brushes.White;
-    private Brush _artistBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#cdb8bb"));
-    private Brush _lyricsDimBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#a8939a"));
+    private Brush _artistBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#B8BCC8"));
+    private Brush _lyricsDimBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#8E95AA"));
 
     public ChipWindow OwnerWindow { get; set; }
 
@@ -227,7 +230,12 @@ public class ChipView : Grid
             Text.HorizontalAlignment = isRtl ? HorizontalAlignment.Right : HorizontalAlignment.Left;
 
             double natW = naturalW > 0 ? naturalW : Text.DesiredSize.Width;
-            if (natW <= containerW + 2) return;
+            if (natW <= containerW + 2)
+            {
+                UpdateOverflowFade(false, isRtl);
+                return;
+            }
+            UpdateOverflowFade(true, isRtl);
 
             var plan = BuildScrollPlan(isRtl, containerW, natW, lineDuration);
             _driftX.X = plan.HeadX;
@@ -276,6 +284,34 @@ public class ChipView : Grid
             _scrollText = null;
             _driftX.ApplyAnimationClock(TranslateTransform.XProperty, null);
             _driftX.X = 0;
+            UpdateOverflowFade(false, false);
+        }
+
+        private void UpdateOverflowFade(bool overflowing, bool isRtl)
+        {
+            if (!overflowing)
+            {
+                if (OpacityMask != null) OpacityMask = null;
+                return;
+            }
+            var mask = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 0),
+            };
+            if (isRtl)
+            {
+                mask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0, 0, 0), 0.0));
+                mask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0.14));
+                mask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 1.0));
+            }
+            else
+            {
+                mask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0.0));
+                mask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0.86));
+                mask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0, 0, 0), 1.0));
+            }
+            OpacityMask = mask;
         }
 
         protected override Size MeasureOverride(Size available)
@@ -463,24 +499,15 @@ public class ChipView : Grid
         transportStack.Children.Add(_btnPlayPause);
         transportStack.Children.Add(_btnNext);
 
-        var grad = new LinearGradientBrush
-        {
-            StartPoint = new Point(0, 0),
-            EndPoint = new Point(1, 0)
-        };
-        grad.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x1E, 0x20, 0x28), 0.0));
-        grad.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x1E, 0x20, 0x28), 0.38));
-        grad.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x1E, 0x20, 0x28), 1.0));
-
         _transportOverlay.HorizontalAlignment = HorizontalAlignment.Right;
         _transportOverlay.VerticalAlignment = VerticalAlignment.Stretch;
         _transportOverlay.CornerRadius = new CornerRadius(0, 11, 11, 0);
-        _transportOverlay.Background = grad;
         _transportOverlay.Padding = new Thickness(14, 0, 6, 0);
         _transportOverlay.Opacity = 0;
         _transportOverlay.IsHitTestVisible = false;
         _transportOverlay.RenderTransform = _transportTranslate;
         _transportOverlay.Child = transportStack;
+        UpdateTransportOverlayBrush();
 
         // ── 4. Progress bar along the bottom ───────────────────────────────────
         _chipBar.Height = 2.5;
@@ -492,7 +519,7 @@ public class ChipView : Grid
 
         _chipBarFill.Height = 2.5;
         _chipBarFill.CornerRadius = new CornerRadius(0, 0, 0, 11);
-        _chipBarFill.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#d1363d"));
+        _chipBarFill.Background = new SolidColorBrush(_accent);
         _chipBarFill.HorizontalAlignment = HorizontalAlignment.Left;
         _chipBar.Child = _chipBarFill;
 
@@ -694,15 +721,13 @@ public class ChipView : Grid
         speakerGroup.Children.Add(Geometry.Parse("M15.5,8.5 A5,5 0 0 1 15.5,15.5"));
 
         var speakerCanvas = new Canvas { Width = 24, Height = 24 };
-        speakerCanvas.Children.Add(new Path
-        {
-            Data = speakerGroup,
-            Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#e8c5c8")),
-            StrokeThickness = 2.0,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round,
-        });
+        _volumeSpeakerPath.Data = speakerGroup;
+        _volumeSpeakerPath.Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E9EAF0"));
+        _volumeSpeakerPath.StrokeThickness = 2.0;
+        _volumeSpeakerPath.StrokeStartLineCap = PenLineCap.Round;
+        _volumeSpeakerPath.StrokeEndLineCap = PenLineCap.Round;
+        _volumeSpeakerPath.StrokeLineJoin = PenLineJoin.Round;
+        speakerCanvas.Children.Add(_volumeSpeakerPath);
         var speakerBox = new Viewbox
         {
             Width = 18,
@@ -723,10 +748,10 @@ public class ChipView : Grid
         _volumeBarTrack.HorizontalAlignment = HorizontalAlignment.Stretch;
         _volumeBarTrack.ClipToBounds = true;
 
-        // Mini slider fill: 4px height, 2px radius, #ff6b72
+        // Mini slider fill: 4px height, 2px radius, synced with active accent
         _volumeBarFill.Height = 4;
         _volumeBarFill.CornerRadius = new CornerRadius(2);
-        _volumeBarFill.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#ff6b72"));
+        _volumeBarFill.Background = new SolidColorBrush(_accent);
         _volumeBarFill.HorizontalAlignment = HorizontalAlignment.Left;
         _volumeBarTrack.Child = _volumeBarFill;
 
@@ -784,13 +809,15 @@ public class ChipView : Grid
         return btn;
     }
 
-    private static Button MakeTransportButton(string iconKey, double size, string tooltip, Action action)
+    private Button MakeTransportButton(string iconKey, double size, string tooltip, Action action)
     {
         var path = new Path
         {
             Data = (Geometry)Application.Current.Resources[iconKey],
             Fill = Brushes.White,
         };
+        if (iconKey == "IcPrev") _btnPrevPath = path;
+        else if (iconKey == "IcNext") _btnNextPath = path;
         var canvas = new Canvas { Width = 24, Height = 24 };
         canvas.Children.Add(path);
         var box = new Viewbox
@@ -1054,9 +1081,20 @@ public class ChipView : Grid
             tb.FontSize = contextSize;
         }
 
-        _titleBrush = c.useCustomTitleColor ? ParseBrush(c.titleTextColor, Brushes.White) : Brushes.White;
-        _artistBrush = c.useCustomArtistColor ? ParseBrush(c.artistTextColor, new SolidColorBrush((Color)ColorConverter.ConvertFromString("#cdb8bb"))) : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#cdb8bb"));
-        _lyricsDimBrush = c.useCustomLyricsColor ? ParseBrush(c.lyricsTextColor, new SolidColorBrush((Color)ColorConverter.ConvertFromString("#a8939a"))) : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#a8939a"));
+        bool lightBg = IsEffectiveBackgroundLight(c, ArtworkPalette.IsWindowsTaskbarLight());
+        var defaultTitleBrush = lightBg
+            ? new SolidColorBrush(Color.FromRgb(0x14, 0x15, 0x1B))
+            : Brushes.White;
+        var defaultArtistBrush = lightBg
+            ? new SolidColorBrush(Color.FromRgb(0x4A, 0x4E, 0x5E))
+            : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#B8BCC8"));
+        var defaultDimBrush = lightBg
+            ? new SolidColorBrush(Color.FromRgb(0x66, 0x6B, 0x7F))
+            : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#8E95AA"));
+
+        _titleBrush = c.useCustomTitleColor ? ParseBrush(c.titleTextColor, defaultTitleBrush) : defaultTitleBrush;
+        _artistBrush = c.useCustomArtistColor ? ParseBrush(c.artistTextColor, defaultArtistBrush) : defaultArtistBrush;
+        _lyricsDimBrush = c.useCustomLyricsColor ? ParseBrush(c.lyricsTextColor, defaultDimBrush) : defaultDimBrush;
 
         _titleRow.Text.Foreground = _titleBrush;
         _artistRow.Text.Foreground = _artistBrush;
@@ -1068,9 +1106,29 @@ public class ChipView : Grid
 
         var curLyricBrush = (c.highlightCurrentLine && !c.useCustomLyricsColor)
             ? new SolidColorBrush(EnsureReadableOnDark(_accent))
-            : (c.useCustomLyricsColor ? ParseBrush(c.lyricsTextColor, Brushes.White) : Brushes.White);
+            : (c.useCustomLyricsColor ? ParseBrush(c.lyricsTextColor, defaultTitleBrush) : defaultTitleBrush);
         _lyricCurrentRow.Text.Foreground = curLyricBrush;
         _lyricTranslatedRow.Text.Foreground = curLyricBrush;
+
+        var iconInk = lightBg
+            ? new SolidColorBrush(Color.FromRgb(0x14, 0x15, 0x1B))
+            : Brushes.White;
+        _btnPlayPausePath.Fill = iconInk;
+        if (_btnPrevPath != null) _btnPrevPath.Fill = iconInk;
+        if (_btnNextPath != null) _btnNextPath.Fill = iconInk;
+        _volumeSpeakerPath.Stroke = iconInk;
+        _volumeText.Foreground = iconInk;
+        _volumeBarTrack.Background = lightBg
+            ? new SolidColorBrush(Color.FromArgb(0x30, 0x00, 0x00, 0x00))
+            : new SolidColorBrush(Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF));
+        _volumeBarFill.Background = new SolidColorBrush(EnsureReadableOnDark(_accent));
+        _chipBar.Background = lightBg
+            ? new SolidColorBrush(Color.FromArgb(0x22, 0x00, 0x00, 0x00))
+            : new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
+        _divider.Background = lightBg
+            ? new SolidColorBrush(Color.FromArgb(0x24, 0x00, 0x00, 0x00))
+            : new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+        UpdateTransportOverlayBrush();
 
         int artSize = c.albumCoverSize > 0 ? c.albumCoverSize : 40;
         if (_isTaskbarMode)
@@ -1104,6 +1162,26 @@ public class ChipView : Grid
     {
         try { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); }
         catch { return fallback; }
+    }
+
+    public static bool IsEffectiveBackgroundLight(AppConfig c, bool isWindowsTaskbarLight)
+    {
+        bool onTaskbarOrDesktop = c != null && ((c.chipMode == "taskbar" && c.taskbarBlend) || c.transparentBackground);
+        return onTaskbarOrDesktop && isWindowsTaskbarLight;
+    }
+
+    private void UpdateTransportOverlayBrush()
+    {
+        var bg = ResolveEffectiveBackgroundColor();
+        var grad = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(1, 0),
+        };
+        grad.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, bg.R, bg.G, bg.B), 0.0));
+        grad.GradientStops.Add(new GradientStop(Color.FromArgb(0xF2, bg.R, bg.G, bg.B), 0.38));
+        grad.GradientStops.Add(new GradientStop(Color.FromArgb(0xFA, bg.R, bg.G, bg.B), 1.0));
+        _transportOverlay.Background = grad;
     }
 
     private static Color ResolveEffectiveBackgroundColor()
@@ -1178,6 +1256,7 @@ public class ChipView : Grid
     {
         _accent = accent;
         _chipBarFill.Background = new SolidColorBrush(accent);
+        _volumeBarFill.Background = new SolidColorBrush(EnsureReadableOnDark(accent));
         _art.SetArtwork(MediaService.Instance.Artwork, accent);
         UpdateProgressBars();
         if (App.Config?.highlightCurrentLine == true && !App.Config.useCustomLyricsColor)

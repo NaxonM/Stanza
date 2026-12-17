@@ -216,6 +216,7 @@ public partial class ChipWindow : Window
         var miArt = ToggleItem(Strings.ShowAlbumArt, () => App.Config.showAlbumCover, v => App.Config.showAlbumCover = v);
         var miTitle = ToggleItem("Show track title", () => App.Config.showTitle, v => App.Config.showTitle = v);
         var miArtist = ToggleItem(Strings.ShowArtistName, () => App.Config.showArtist, v => App.Config.showArtist = v);
+        var miLyrics = ToggleItem("Show lyrics", () => App.Config.showLyrics, v => App.Config.showLyrics = v);
         var miTransparent = ToggleItem("Transparent chip", () => App.Config.transparentBackground, v => App.Config.transparentBackground = v);
         var miBlend = ToggleItem(Strings.BlendIntoTaskbar, () => App.Config.taskbarBlend, v => App.Config.taskbarBlend = v);
         var miAutoFit = ToggleItem(Strings.AutoFitPlacement, () => App.Config.taskbarAutoFit, v => App.Config.taskbarAutoFit = v);
@@ -224,6 +225,7 @@ public partial class ChipWindow : Window
         displayMenu.Items.Add(miArt);
         displayMenu.Items.Add(miTitle);
         displayMenu.Items.Add(miArtist);
+        displayMenu.Items.Add(miLyrics);
         displayMenu.Items.Add(new System.Windows.Controls.Separator());
         displayMenu.Items.Add(miTransparent);
         displayMenu.Items.Add(miBlend);
@@ -231,7 +233,11 @@ public partial class ChipWindow : Window
         menu.Items.Add(displayMenu);
 
         var miAlwaysOnTop = ToggleItem("Always on top", () => App.Config.alwaysOnTop, v => App.Config.alwaysOnTop = v);
-        var miClickThrough = ToggleItem("Click-through", () => App.Config.clickThrough, v => App.Config.clickThrough = v);
+        var miClickThrough = ToggleItem("Click-through", () => App.Config.clickThrough, v =>
+        {
+            App.Config.clickThrough = v;
+            if (v) App.Config.showTrayIcon = true;
+        });
         var miAutostart = ToggleItem(Strings.Autostart, () => App.Config.autostart, v => App.Config.autostart = v);
 
         var windowMenu = new System.Windows.Controls.MenuItem { Header = "Window" };
@@ -256,11 +262,11 @@ public partial class ChipWindow : Window
             App.Config.Save();
             App.Instance?.ConfigChangedReload();
         }
-        var miChipOrig = new System.Windows.Controls.MenuItem { Header = "Original only", IsCheckable = true };
+        var miChipOrig = new System.Windows.Controls.MenuItem { Header = "Original", IsCheckable = true };
         miChipOrig.Click += (_, _) => SetChipLyricsMode("original");
-        var miChipBoth = new System.Windows.Controls.MenuItem { Header = "Both (Original + Translation)", IsCheckable = true };
+        var miChipBoth = new System.Windows.Controls.MenuItem { Header = "Bilingual (Original + Translation)", IsCheckable = true };
         miChipBoth.Click += (_, _) => SetChipLyricsMode("bilingual");
-        var miChipTrans = new System.Windows.Controls.MenuItem { Header = "Translated only", IsCheckable = true };
+        var miChipTrans = new System.Windows.Controls.MenuItem { Header = "Translated", IsCheckable = true };
         miChipTrans.Click += (_, _) => SetChipLyricsMode("translated");
         var miChipFollow = new System.Windows.Controls.MenuItem { Header = "Follow Popup", IsCheckable = true };
         miChipFollow.Click += (_, _) => SetChipLyricsMode("follow");
@@ -296,6 +302,7 @@ public partial class ChipWindow : Window
             miArt.IsChecked = App.Config.showAlbumCover;
             miTitle.IsChecked = App.Config.showTitle;
             miArtist.IsChecked = App.Config.showArtist;
+            miLyrics.IsChecked = App.Config.showLyrics;
             miTransparent.IsChecked = App.Config.transparentBackground;
             miTransparent.IsEnabled = !isTaskbar || !App.Config.taskbarBlend;
             miBlend.IsChecked = App.Config.taskbarBlend;

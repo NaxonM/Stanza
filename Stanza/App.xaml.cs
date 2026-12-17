@@ -55,6 +55,8 @@ public partial class App : Application
     private Forms.NotifyIcon _tray;
     private Forms.ToolStripMenuItem _miArt;
     private Forms.ToolStripMenuItem _miArtist;
+    private Forms.ToolStripMenuItem _miAlwaysOnTop;
+    private Forms.ToolStripMenuItem _miTransparent;
     private Forms.ToolStripMenuItem _miClickThrough;
     private Forms.ToolStripMenuItem _miAutostart;
     private Forms.ToolStripMenuItem _miTrayPlay;
@@ -149,6 +151,7 @@ public partial class App : Application
         };
 
         Config = AppConfig.Load();
+        EnforceClickThroughTrayGuard(Config);
         _lastAppliedAutostart = Config.autostart;
         if (Config.autostart || HasAutostartEntry())
             UpdateAutostart();
@@ -433,9 +436,16 @@ public partial class App : Application
     private static string Truncate(string s, int max) =>
         s.Length <= max ? s : s[..max];
 
+    public static void EnforceClickThroughTrayGuard(AppConfig cfg)
+    {
+        if (cfg != null && cfg.clickThrough && cfg.chipMode != "taskbar")
+            cfg.showTrayIcon = true;
+    }
+
     // ── tray ─────────────────────────────────────────────────────────────────
     private void CreateTray()
     {
+        EnforceClickThroughTrayGuard(Config);
         if (!Config.showTrayIcon) return;
         _tray = new Forms.NotifyIcon
         {
@@ -474,10 +484,25 @@ public partial class App : Application
             Config.Save();
             ConfigChangedReload();
         };
+        _miTransparent = new Forms.ToolStripMenuItem("Transparent chip") { Checked = Config.transparentBackground };
+        _miTransparent.Click += (_, _) =>
+        {
+            Config.transparentBackground = _miTransparent.Checked = !Config.transparentBackground;
+            Config.Save();
+            ConfigChangedReload();
+        };
+        _miAlwaysOnTop = new Forms.ToolStripMenuItem("Always on top") { Checked = Config.alwaysOnTop };
+        _miAlwaysOnTop.Click += (_, _) =>
+        {
+            Config.alwaysOnTop = _miAlwaysOnTop.Checked = !Config.alwaysOnTop;
+            Config.Save();
+            ConfigChangedReload();
+        };
         _miClickThrough = new Forms.ToolStripMenuItem("Click-through") { Checked = Config.clickThrough };
         _miClickThrough.Click += (_, _) =>
         {
             Config.clickThrough = _miClickThrough.Checked = !Config.clickThrough;
+            EnforceClickThroughTrayGuard(Config);
             Config.Save();
             ConfigChangedReload();
         };
@@ -490,6 +515,8 @@ public partial class App : Application
         };
         menu.Items.Add(_miArt);
         menu.Items.Add(_miArtist);
+        menu.Items.Add(_miTransparent);
+        menu.Items.Add(_miAlwaysOnTop);
         menu.Items.Add(_miClickThrough);
         menu.Items.Add(_miAutostart);
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -509,6 +536,9 @@ public partial class App : Application
             miRaise.Enabled = m.CanRaise;
             _miArt.Checked = Config.showAlbumCover;
             _miArtist.Checked = Config.showArtist;
+            _miTransparent.Checked = Config.transparentBackground;
+            _miAlwaysOnTop.Checked = Config.alwaysOnTop;
+            _miAlwaysOnTop.Enabled = Config.chipMode != "taskbar";
             _miClickThrough.Checked = Config.clickThrough;
             _miClickThrough.Enabled = Config.chipMode != "taskbar";
             _miAutostart.Checked = Config.autostart;
@@ -631,6 +661,7 @@ public partial class App : Application
     {
         if (Config != null)
         {
+            EnforceClickThroughTrayGuard(Config);
             if (_lastAppliedShortcut != Config.raisePlayerShortcut)
             {
                 RegisterHotkey();
@@ -646,6 +677,8 @@ public partial class App : Application
                 UpdateTrayTooltip();
                 if (_miArt != null) _miArt.Checked = Config.showAlbumCover;
                 if (_miArtist != null) _miArtist.Checked = Config.showArtist;
+                if (_miTransparent != null) _miTransparent.Checked = Config.transparentBackground;
+                if (_miAlwaysOnTop != null) _miAlwaysOnTop.Checked = Config.alwaysOnTop;
             }
             else if (_tray != null)
             {
