@@ -11,7 +11,7 @@
     <RootNamespace>Stanza</RootNamespace>
     <AssemblyName>Stanza</AssemblyName>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.2.2</Version>
+    <Version>1.2.3</Version>
     <Product>Stanza</Product>
     <AssemblyTitle>Stanza — now playing &amp; lyrics widget for Windows</AssemblyTitle>
     <Company>NaxonM</Company>
