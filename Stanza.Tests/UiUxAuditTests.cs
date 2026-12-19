@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Stanza.Models;
@@ -286,6 +288,57 @@ public class UiUxAuditTests
             resetItem!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Assert.True(resetCalled);
             App.Config = null!;
+        });
+    }
+
+    [Fact]
+    public void PopupWindow_Editor_SpansAllRows_IsScrollable_And_SelectAllWorks()
+    {
+        RunSta(() =>
+        {
+            EnsureAppResources();
+            App.Config = new AppConfig();
+            var popup = new PopupWindow();
+            try
+            {
+                var editor = (Grid)popup.FindName("editor")!;
+                var followBtn = (Button)popup.FindName("btnFollowLyric")!;
+                var lyricsCard = (Border)popup.FindName("lyricsCard")!;
+                var editorBody = (TextBox)popup.FindName("editorBody")!;
+                var btnSave = (Button)popup.FindName("btnEditorSave")!;
+
+                Assert.Equal(3, Grid.GetRowSpan(editor));
+                Assert.Equal(2, Grid.GetRow(followBtn));
+
+                popup.Width = 380;
+                popup.Height = 560;
+                var toolbar = (UIElement)popup.FindName("lyricsToolbar")!;
+                var viewport = (UIElement)popup.FindName("lyricsViewport")!;
+                toolbar.Visibility = Visibility.Collapsed;
+                viewport.Visibility = Visibility.Collapsed;
+                editor.Visibility = Visibility.Visible;
+
+                editorBody.Text = string.Join("\n", Enumerable.Range(1, 50).Select(i => $"Line {i}: Touch it, bring it, pay it, watch it"));
+                var root = (FrameworkElement)popup.Content;
+                root.Measure(new Size(380, 560));
+                root.Arrange(new Rect(0, 0, 380, 560));
+                root.UpdateLayout();
+
+                Assert.True(editor.ActualHeight <= lyricsCard.ActualHeight + 0.5);
+                Assert.True(editorBody.ExtentHeight > editorBody.ViewportHeight);
+                var saveBottom = btnSave.TranslatePoint(new Point(0, btnSave.ActualHeight), lyricsCard).Y;
+                Assert.True(saveBottom <= lyricsCard.ActualHeight + 0.5);
+
+                editorBody.Select(0, 0);
+                editorBody.SelectAll();
+                Assert.Equal(editorBody.Text.Length, editorBody.SelectionLength);
+                Assert.True(editorBody.SelectionOpacity >= 0.4);
+            }
+            finally
+            {
+                App.Config = null!;
+                popup.ForceClose();
+            }
         });
     }
 }

@@ -435,7 +435,7 @@
                         </Grid>
 
                         <!-- Manual scroll re-follow pill -->
-                        <Button x:Name="btnFollowLyric" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                        <Button x:Name="btnFollowLyric" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Bottom"
                                 Margin="0,0,0,10" Visibility="Collapsed" Cursor="Hand" Focusable="False"
                                 Click="FollowLyric_Click">
                             <Button.Template>
@@ -456,7 +456,7 @@
                         </Button>
 
                         <!-- Integrated Lyrics Editor -->
-                        <Grid x:Name="editor" Grid.Row="0" Grid.RowSpan="2" Visibility="Collapsed">
+                        <Grid x:Name="editor" Grid.Row="0" Grid.RowSpan="3" Visibility="Collapsed">
                             <Grid.Resources>
                                 <Style TargetType="ScrollBar">
                                     <Setter Property="Width" Value="6"/>
@@ -554,26 +554,28 @@
 
                                 <TextBox x:Name="editorBody" Grid.Row="2" AcceptsReturn="True"
                                          TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                         HorizontalScrollBarVisibility="Disabled"
                                          FontFamily="Cascadia Mono, Consolas, Segoe UI" FontSize="12"
                                          Background="#48080D10" Foreground="#F0FFFFFF"
-                                         CaretBrush="#5BB4C6" SelectionBrush="#555BB4C6"
-                                         BorderBrush="#1FFFFFFF" BorderThickness="1" Padding="11,9">
+                                         CaretBrush="#4C8DFF" SelectionBrush="#FF4C8DFF" SelectionOpacity="0.45"
+                                         BorderBrush="#1FFFFFFF" BorderThickness="1" Padding="11,9"
+                                         PreviewKeyDown="EditorBody_PreviewKeyDown">
                                     <TextBox.Template>
                                         <ControlTemplate TargetType="TextBox">
                                             <Border x:Name="bd" Background="{TemplateBinding Background}"
                                                     BorderBrush="{TemplateBinding BorderBrush}"
                                                     BorderThickness="{TemplateBinding BorderThickness}"
                                                     CornerRadius="10">
-                                                <ScrollViewer x:Name="PART_ContentHost"
+                                                <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
                                                               Margin="{TemplateBinding Padding}"
                                                               VerticalAlignment="Stretch"/>
                                             </Border>
                                             <ControlTemplate.Triggers>
-                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                                    <Setter TargetName="bd" Property="BorderBrush" Value="#52FFFFFF"/>
-                                                </Trigger>
                                                 <Trigger Property="IsMouseOver" Value="True">
                                                     <Setter TargetName="bd" Property="BorderBrush" Value="#36FFFFFF"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                    <Setter TargetName="bd" Property="BorderBrush" Value="#52FFFFFF"/>
                                                 </Trigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>

@@ -633,8 +633,10 @@ public partial class PopupWindow : Window
             editorSourceBadge.Foreground = new SolidColorBrush(EnsureReadableOnDark(_accent, 0.55));
         if (editorBody != null)
         {
-            editorBody.CaretBrush = accentBrush;
-            editorBody.SelectionBrush = new SolidColorBrush(Color.FromArgb(0x55, _accent.R, _accent.G, _accent.B));
+            var readableEditorAccent = EnsureReadableOnDark(_accent, 0.55);
+            editorBody.CaretBrush = new SolidColorBrush(readableEditorAccent);
+            editorBody.SelectionBrush = new SolidColorBrush(readableEditorAccent);
+            editorBody.SelectionOpacity = 0.45;
         }
 
         RefreshPinVisual();
@@ -1944,6 +1946,15 @@ public partial class PopupWindow : Window
     // ── editor ───────────────────────────────────────────────────────────────
     private string _editorTrackKey;
 
+    private void EditorBody_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.A)
+        {
+            editorBody.SelectAll();
+            e.Handled = true;
+        }
+    }
+
     private void EditorOpen_Click(object sender, RoutedEventArgs e)
     {
         if (!MediaService.Instance.Ready) return;
@@ -1959,12 +1970,15 @@ public partial class PopupWindow : Window
             editorSourceBadge.Visibility = hasOverride ? Visibility.Visible : Visibility.Collapsed;
         if (lyricsToolbar != null)
             lyricsToolbar.Visibility = Visibility.Collapsed;
+        if (translationErrorBanner != null)
+            translationErrorBanner.Visibility = Visibility.Collapsed;
         if (lyricsViewport != null)
             lyricsViewport.Visibility = Visibility.Collapsed;
         if (btnFollowLyric != null)
             btnFollowLyric.Visibility = Visibility.Collapsed;
         editor.Visibility = Visibility.Visible;
         editorBody.Focus();
+        Keyboard.Focus(editorBody);
     }
 
     private void EditorSave_Click(object sender, RoutedEventArgs e)
@@ -1995,6 +2009,7 @@ public partial class PopupWindow : Window
             lyricsToolbar.Visibility = Visibility.Visible;
         if (lyricsViewport != null)
             lyricsViewport.Visibility = Visibility.Visible;
+        ApplyTranslationToPopup();
         RebuildLyricsView();
     }
 
