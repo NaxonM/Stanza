@@ -11,7 +11,7 @@ public class VersionTests
     {
         Assert.NotNull(App.VersionString);
         Assert.False(string.IsNullOrWhiteSpace(App.VersionString));
-        Assert.Equal("1.2.3", App.VersionString);
+        Assert.Equal("1.2.4", App.VersionString);
     }
 
     [Fact]

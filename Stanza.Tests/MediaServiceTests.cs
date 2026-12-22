@@ -501,4 +501,51 @@ public class MediaServiceTests
         Assert.Null(cleared.Artist);
         Assert.False(cleared.HasThumbnail);
     }
+
+    [Theory]
+    [InlineData(unchecked((int)0x800706BA), true)] // RPC_S_SERVER_UNAVAILABLE
+    [InlineData(unchecked((int)0x800706BE), true)] // RPC_S_CALL_FAILED
+    [InlineData(unchecked((int)0x800706BF), true)] // RPC_S_CALL_FAILED_DNE
+    [InlineData(unchecked((int)0x80010108), true)] // RPC_E_DISCONNECTED
+    [InlineData(unchecked((int)0x80010007), true)] // RPC_E_SERVER_DIED_DNE
+    [InlineData(unchecked((int)0x800401FD), true)] // CO_E_OBJNOTCONNECTED
+    [InlineData(unchecked((int)0x80070005), false)] // E_ACCESSDENIED
+    [InlineData(unchecked((int)0x80004005), false)] // E_FAIL
+    public void IsRpcDisconnect_ClassifiesComHResults(int hresult, bool expected)
+    {
+        var ex = new System.Runtime.InteropServices.COMException("test", hresult);
+        Assert.Equal(expected, MediaService.IsRpcDisconnect(ex));
+    }
+
+    [Fact]
+    public void IsRpcDisconnect_DetectsDisposedAndWrappedExceptions()
+    {
+        Assert.True(MediaService.IsRpcDisconnect(new ObjectDisposedException("smtc")));
+        Assert.True(MediaService.IsRpcDisconnect(new System.Runtime.InteropServices.InvalidComObjectException()));
+        Assert.True(MediaService.IsRpcDisconnect(new InvalidOperationException("outer",
+            new System.Runtime.InteropServices.COMException("inner", unchecked((int)0x800706BA)))));
+        Assert.False(MediaService.IsRpcDisconnect(new TimeoutException("timeout")));
+    }
+
+    [Theory]
+    [InlineData(false, false, 0, 1, false)]  // missing manager, within 5s cooldown
+    [InlineData(false, false, 0, 5, true)]   // missing manager, cooldown elapsed
+    [InlineData(true, true, 0, 4, false)]    // faulted manager, within 5s cooldown
+    [InlineData(true, true, 0, 5, true)]     // faulted manager, cooldown elapsed
+    [InlineData(true, false, 2, 60, false)]  // healthy manager, below empty threshold
+    [InlineData(true, false, 3, 29, false)]  // empty polls, within 30s cooldown
+    [InlineData(true, false, 3, 30, true)]   // empty polls, cooldown elapsed
+    [InlineData(true, false, 0, 60, false)]  // healthy with active sessions
+    public void ShouldReacquireManager_RespectsFaultAndCooldowns(
+        bool hasManager, bool faulted, int emptyPolls, int secondsSinceLast, bool expected)
+    {
+        bool actual = MediaService.ShouldReacquireManager(
+            hasManager,
+            faulted,
+            emptyPolls,
+            TimeSpan.FromSeconds(secondsSinceLast),
+            MediaService.EmptyManagerReacquireCooldown,
+            MediaService.FailedManagerReacquireCooldown);
+        Assert.Equal(expected, actual);
+    }
 }

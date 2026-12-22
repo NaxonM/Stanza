@@ -674,6 +674,7 @@ public partial class App : Application
     {
         LyricsService.Instance.FlushCache();
         TranslationService.Instance.FlushCache();
+        MediaService.Instance.Stop();
         _hotkey.Dispose();
         DisposeTray();
         _popup?.ForceClose();
@@ -692,6 +693,7 @@ public partial class App : Application
         }
         LyricsService.Instance.FlushCache();
         TranslationService.Instance.FlushCache();
+        MediaService.Instance.Stop();
         _hotkey.Dispose();
         DisposeTray();
         CleanupSingleInstance();

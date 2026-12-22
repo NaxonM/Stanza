@@ -23,11 +23,23 @@ public class MediaService : INotifyPropertyChanged
 
     private Dispatcher _dispatcher;
     private GlobalSystemMediaTransportControlsSessionManager _manager;
+    private Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSessionManager, SessionsChangedEventArgs> _sessionsChangedHandler;
     private readonly List<SessionWrap> _sessions = new();
     private DispatcherTimer _tick;                  // 250ms position cadence (main.qml Timer)
+    private DispatcherTimer _smtcWatchTimer;        // 5s fallback re-poll & manager recovery
+    private bool _stopped;
+    private bool _managerAcquiring;
+    private bool _managerFaulted;
+    private int _consecutiveEmptyPolls;
+    private DateTime _lastManagerAcquireUtc = DateTime.MinValue;
     private string _lastActiveIdentity = "";
     private long _activityCounter;
     private int _artKey = 0;                        // cheap change detector for artwork
+
+    public static readonly TimeSpan SmtcPollInterval = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan EmptyManagerReacquireCooldown = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan FailedManagerReacquireCooldown = TimeSpan.FromSeconds(5);
+    public const int EmptyPollsBeforeReacquire = 3;
 
     // Coalescing refresh task runner
     private readonly object _refreshLock = new();
@@ -280,26 +292,161 @@ public class MediaService : INotifyPropertyChanged
 
     public void Start()
     {
+        _stopped = false;
         _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+        _tick?.Stop();
         _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _tick.Tick += (_, _) => RefreshPosition();
-        _ = InitializeAsync();
+        _smtcWatchTimer?.Stop();
+        _smtcWatchTimer = new DispatcherTimer { Interval = SmtcPollInterval };
+        _smtcWatchTimer.Tick += (_, _) => OnSmtcWatchTick();
+        _smtcWatchTimer.Start();
+        _ = ReacquireManagerAsync(force: true);
     }
 
-    private async Task InitializeAsync()
+    public void Stop()
     {
+        _stopped = true;
+        _smtcWatchTimer?.Stop();
+        _smtcWatchTimer = null;
+        _tick?.Stop();
+        _tick = null;
+        DetachManager();
+    }
+
+    public static bool IsRpcDisconnect(Exception ex)
+    {
+        while (ex != null)
+        {
+            if (ex is ObjectDisposedException or System.Runtime.InteropServices.InvalidComObjectException)
+                return true;
+            if (ex is System.Runtime.InteropServices.COMException com)
+            {
+                // RPC_S_SERVER_UNAVAILABLE, RPC_S_CALL_FAILED, RPC_S_CALL_FAILED_DNE,
+                // RPC_E_DISCONNECTED, RPC_E_SERVER_DIED_DNE, CO_E_OBJNOTCONNECTED
+                uint hr = unchecked((uint)com.HResult);
+                if (hr is 0x800706BA or 0x800706BE or 0x800706BF or 0x80010108 or 0x80010007 or 0x800401FD)
+                    return true;
+            }
+            ex = ex.InnerException;
+        }
+        return false;
+    }
+
+    public static bool ShouldReacquireManager(
+        bool hasManager,
+        bool faulted,
+        int consecutiveEmptyPolls,
+        TimeSpan sinceLastAcquire,
+        TimeSpan emptyReacquireCooldown,
+        TimeSpan failedReacquireCooldown)
+    {
+        if (!hasManager || faulted)
+            return sinceLastAcquire >= failedReacquireCooldown;
+        if (consecutiveEmptyPolls >= EmptyPollsBeforeReacquire)
+            return sinceLastAcquire >= emptyReacquireCooldown;
+        return false;
+    }
+
+    private void OnSmtcWatchTick()
+    {
+        if (_stopped) return;
+        var sinceLast = _lastManagerAcquireUtc == DateTime.MinValue
+            ? TimeSpan.MaxValue
+            : DateTime.UtcNow - _lastManagerAcquireUtc;
+
+        if (ShouldReacquireManager(
+                _manager != null,
+                _managerFaulted,
+                _consecutiveEmptyPolls,
+                sinceLast,
+                EmptyManagerReacquireCooldown,
+                FailedManagerReacquireCooldown))
+        {
+            _ = ReacquireManagerAsync(force: _manager == null || _managerFaulted);
+            return;
+        }
+
+        if (_manager != null && !_managerAcquiring)
+            ReloadSessions();
+    }
+
+    private void DetachManager()
+    {
+        var old = _manager;
+        var handler = _sessionsChangedHandler;
+        _manager = null;
+        _sessionsChangedHandler = null;
+        if (old != null && handler != null)
+        {
+            try { old.SessionsChanged -= handler; }
+            catch (Exception ex) { Logger.Log($"Unhook SessionsChanged failed: {ex.Message}"); }
+        }
+    }
+
+    private void MarkManagerFaulted(string context, Exception ex)
+    {
+        Logger.Log($"SMTC manager disconnect in {context}: {ex.Message}");
+        _managerFaulted = true;
+        _ = ReacquireManagerAsync(force: true);
+    }
+
+    private async Task ReacquireManagerAsync(bool force)
+    {
+        if (_stopped || _managerAcquiring) return;
+        _managerAcquiring = true;
+        _lastManagerAcquireUtc = DateTime.UtcNow;
+
+        bool hadManager = _manager != null;
+        bool wasFaulted = _managerFaulted;
         try
         {
-            _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-            if (_manager != null)
+            var mgr = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync()
+                .AsTask().WaitAsync(WinRtTimeout);
+            if (_stopped) return;
+
+            if (mgr == null)
             {
-                _manager.SessionsChanged += (_, _) => Post(ReloadSessions);
-                ReloadSessions();
+                if (hadManager || wasFaulted)
+                    Logger.Log("MediaService.ReacquireManagerAsync returned null");
+                DetachManager();
+                _managerFaulted = false;
+                return;
             }
+
+            if (!force && ReferenceEquals(_manager, mgr) && !_managerFaulted)
+            {
+                ReloadSessions();
+                return;
+            }
+
+            DetachManager();
+            _manager = mgr;
+            _managerFaulted = false;
+            _sessionsChangedHandler = (_, _) => Post(ReloadSessions);
+            try { mgr.SessionsChanged += _sessionsChangedHandler; }
+            catch (Exception ex)
+            {
+                Logger.Log($"Hook SessionsChanged failed: {ex.Message}");
+                _managerFaulted = true;
+            }
+
+            if (hadManager && wasFaulted)
+                Logger.Log("MediaService re-acquired SMTC session manager after disconnect");
+
+            ReloadSessions();
         }
         catch (Exception ex)
         {
-            Logger.Log($"MediaService.InitializeAsync failed: {ex.Message}");
+            if (force || wasFaulted)
+                Logger.Log($"MediaService.ReacquireManagerAsync failed: {ex.Message}");
+            if (force)
+                DetachManager();
+            _managerFaulted = false;
+        }
+        finally
+        {
+            _managerAcquiring = false;
         }
     }
 
@@ -395,9 +542,17 @@ public class MediaService : INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            Logger.Log($"GetSessions failed: {ex.Message}");
+            if (IsRpcDisconnect(ex))
+                MarkManagerFaulted(nameof(ReloadSessions), ex);
+            else
+                Logger.Log($"GetSessions failed: {ex.Message}");
             currentSessions = Array.Empty<GlobalSystemMediaTransportControlsSession>();
         }
+
+        if (currentSessions.Count == 0)
+            _consecutiveEmptyPolls++;
+        else
+            _consecutiveEmptyPolls = 0;
 
         var toUnhook = new List<SessionWrap>();
         lock (_sessions)
@@ -739,7 +894,11 @@ public class MediaService : INotifyPropertyChanged
         GlobalSystemMediaTransportControlsSessionTimelineProperties tl = null;
 
         try { pi = s.GetPlaybackInfo(); }
-        catch (Exception ex) { Logger.Log($"GetPlaybackInfo failed: {ex.Message}"); }
+        catch (Exception ex)
+        {
+            if (IsRpcDisconnect(ex)) MarkManagerFaulted(nameof(RefreshCurrentCoreAsync) + ".GetPlaybackInfo", ex);
+            else Logger.Log($"GetPlaybackInfo failed: {ex.Message}");
+        }
 
         try
         {
@@ -747,10 +906,18 @@ public class MediaService : INotifyPropertyChanged
             if (mpOp != null)
                 mp = await mpOp.AsTask().WaitAsync(WinRtTimeout);
         }
-        catch (Exception ex) { Logger.Log($"TryGetMediaPropertiesAsync failed: {ex.Message}"); }
+        catch (Exception ex)
+        {
+            if (IsRpcDisconnect(ex)) MarkManagerFaulted(nameof(RefreshCurrentCoreAsync) + ".TryGetMediaPropertiesAsync", ex);
+            else Logger.Log($"TryGetMediaPropertiesAsync failed: {ex.Message}");
+        }
 
         try { tl = s.GetTimelineProperties(); }
-        catch (Exception ex) { Logger.Log($"GetTimelineProperties failed: {ex.Message}"); }
+        catch (Exception ex)
+        {
+            if (IsRpcDisconnect(ex)) MarkManagerFaulted(nameof(RefreshCurrentCoreAsync) + ".GetTimelineProperties", ex);
+            else Logger.Log($"GetTimelineProperties failed: {ex.Message}");
+        }
 
         if (pi == null)
         {
